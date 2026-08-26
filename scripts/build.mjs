@@ -37,7 +37,18 @@ await build({
   },
 })
 
-// 无包装副本，仅供 jsdom 冒烟测试 import（ESM 格式，react 走本地 node_modules）
+// 无包装副本，供测试 import（ESM 格式，react 走本地 node_modules）
 await build({ ...clientCommon, outfile: '.testout/client-lib.mjs', format: 'esm' })
+// Panel 独立副本：jsdom 冒烟直接渲染组件
+await build({
+  entryPoints: ['src/client/Panel.tsx'],
+  outfile: '.testout/panel.mjs',
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  jsx: 'automatic',
+  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+})
 
 console.log('build ok')

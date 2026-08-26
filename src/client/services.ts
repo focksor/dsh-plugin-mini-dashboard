@@ -1,10 +1,11 @@
 import type { MiniDashboardConfig } from '../config.ts'
+import type { RowLike } from '../core/stats.ts'
 
 /** 会话列表快照的最小读取面（真实来源：ctx.get('sessions').list）。 */
 export interface SessionsListFace {
   getSnapshot(): {
     ids: readonly string[]
-    byId: Record<string, Record<string, unknown>>
+    byId: Record<string, RowLike>
     current?: string
   }
   subscribe(fn: () => void): () => void
@@ -20,8 +21,10 @@ export interface ConfigScopeFace {
 /** Panel 及浮层消费的全部服务；由客户端入口从 ctx 装配。 */
 export interface ClientServices {
   sessions: SessionsListFace | undefined
-  /** 解析后的完整配置：scope 就绪时合并用户值，否则 schema 默认值。 */
+  /** 解析后的完整配置；两次变更间返回同一对象引用（可作 React 快照）。 */
   getConfig(): MiniDashboardConfig
+  /** 订阅配置变更。 */
+  subscribeConfig(cb: () => void): () => void
   /** 写一个扁平字段到 settings 命名空间；不可写时静默忽略。 */
   setConfig(field: string, value: unknown): void
   /** settings 命名空间是否可写（决定浮层控件可用性）。 */

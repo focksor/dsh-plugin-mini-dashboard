@@ -91,12 +91,22 @@ function resolveServices(ctx: CtxLike): ClientServices {
     t = locale.bind(NS)
   }
 
-  const getConfig = (): MiniDashboardConfig => {
-    if (scope === undefined) return CONFIG_DEFAULTS
+  // 配置缓存：scope 值引用未变时返回同一对象（React 快照稳定性要求）
+  let cached: MiniDashboardConfig = CONFIG_DEFAULTS
+  let lastValue: Partial<MiniDashboardConfig> | undefined
+  const configListeners = new Set<() => void>()
+  const recompute = () => {
+    if (scope === undefined) return
     const snap = scope.getSnapshot()
-    if (snap.status !== 'ready' || !snap.value) return CONFIG_DEFAULTS
-    return { ...CONFIG_DEFAULTS, ...snap.value }
+    const value = snap.status === 'ready' ? snap.value : undefined
+    if (value === lastValue) return
+    lastValue = value
+    cached = value === undefined ? CONFIG_DEFAULTS : { ...CONFIG_DEFAULTS, ...value }
+    for (const listener of configListeners) listener()
   }
+  if (scope !== undefined) ctx.effect(() => scope.subscribe(recompute))
+
+  const getConfig = (): MiniDashboardConfig => (scope === undefined ? cached : (recompute(), cached))
 
   const setConfig = (field: string, value: unknown): void => {
     if (scope === undefined) return
@@ -106,6 +116,10 @@ function resolveServices(ctx: CtxLike): ClientServices {
   return {
     sessions,
     getConfig,
+    subscribeConfig: (cb) => {
+      configListeners.add(cb)
+      return () => configListeners.delete(cb)
+    },
     setConfig,
     configWritable: scope !== undefined,
     t,
