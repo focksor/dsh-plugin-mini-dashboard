@@ -37,7 +37,7 @@ await build({
   },
 })
 
-// 无包装副本，仅供 jsdom 冒烟测试 import
-await build({ ...clientCommon, outfile: '.testout/client-lib.mjs' })
+// 无包装副本，仅供 jsdom 冒烟测试 import（ESM 格式，react 走本地 node_modules）
+await build({ ...clientCommon, outfile: '.testout/client-lib.mjs', format: 'esm' })
 
 console.log('build ok')
