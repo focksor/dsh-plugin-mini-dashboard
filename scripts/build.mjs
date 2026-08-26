@@ -1,0 +1,43 @@
+import { build } from 'esbuild'
+import { mkdirSync } from 'node:fs'
+
+mkdirSync('lib', { recursive: true })
+mkdirSync('.testout', { recursive: true })
+
+// 宿主半区：Node ESM，settings/schemastery 保持 external（运行时来自 profile 的 node_modules）
+await build({
+  entryPoints: ['src/index.ts'],
+  outfile: 'lib/index.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node22',
+  external: ['@deepseek-ai/dsh-settings', '@deepseek-ai/schemastery'],
+})
+
+const clientCommon = {
+  entryPoints: ['src/client/index.tsx'],
+  bundle: true,
+  format: 'cjs',
+  platform: 'browser',
+  target: 'chrome120',
+  jsx: 'automatic',
+  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+}
+
+// 浏览器半区产物：ModuleLoader 包装（官方外置插件约定）
+await build({
+  ...clientCommon,
+  outfile: 'lib/client.js',
+  banner: {
+    js: `window.__ModuleLoader__.load({\n  id: "dsh-mini-dashboard",\n  factory: (require) => {\n    var module = { exports: {} };\n    var exports = module.exports;\n`,
+  },
+  footer: {
+    js: `\n    return module.exports;\n  }\n});`,
+  },
+})
+
+// 无包装副本，仅供 jsdom 冒烟测试 import
+await build({ ...clientCommon, outfile: '.testout/client-lib.mjs' })
+
+console.log('build ok')
