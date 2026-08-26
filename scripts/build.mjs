@@ -50,5 +50,16 @@ await build({
   jsx: 'automatic',
   external: ['react', 'react/jsx-runtime', 'react-dom/client'],
 })
+// GearPopover 独立副本
+await build({
+  entryPoints: ['src/client/GearPopover.tsx'],
+  outfile: '.testout/gear-popover.mjs',
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  jsx: 'automatic',
+  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+})
 
 console.log('build ok')

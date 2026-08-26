@@ -12,7 +12,7 @@ export const name = 'dsh-mini-dashboard'
 export function apply(ctx: unknown): void {
   const c = ctx as { inject?: unknown }
   if (typeof c?.inject !== 'function') return
-  installSettingsSection(c as never, NS, Config, {}, {
+  installSettingsSection(c as never, NS as never, Config, {}, {
     setSource: () => {},
     onChange: () => {},
   })

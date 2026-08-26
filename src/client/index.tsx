@@ -84,7 +84,7 @@ function resolveServices(ctx: CtxLike): ClientServices {
     }
   }
 
-  let t: (key: string) => string = (key) => DICT.zh[key] ?? key
+  let t: (key: string) => string = (key: string) => (DICT.zh as Record<string, string>)[key] ?? key
   const locale = ctx.get('locale') as LocaleFace | undefined
   if (locale && typeof locale.register === 'function' && typeof locale.bind === 'function') {
     ctx.effect(() => locale.register(NS, DICT))
@@ -141,9 +141,9 @@ export function apply(ctx: CtxLike): void {
   slots.inject('sidebar.footer.action', () => {
     slots.register(
       { name: 'sidebar.footer.action', id: 'mini-dashboard', order: 10 },
-      (props: { wide?: boolean } | undefined) =>
+      (props: unknown) =>
         React.createElement(Panel, {
-          wide: props?.wide === true,
+          wide: (props as { wide?: boolean } | null)?.wide === true,
           services,
         }),
     )
