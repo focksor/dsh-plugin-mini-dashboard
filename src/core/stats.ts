@@ -150,9 +150,9 @@ export class SpeedWindow {
   }
 }
 
-/** 由可见行 + 当前速率组装整块视图数据。 */
+/** 由可见行 + 当前速率组装整块视图数据。token 三桶只对今日行求和。 */
 export function buildView(visible: RowLike[], rates: SpeedRates, nowMs: number): DashView {
-  const usage = sumUsage(visible)
+  const usage = sumUsage(visible.filter((row) => isToday(row.updatedAt, nowMs)))
   let activeCount = 0
   let todayCount = 0
   for (const row of visible) {
