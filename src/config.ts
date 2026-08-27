@@ -36,6 +36,22 @@ const METRIC_UNION = z.union([
   'cacheWrite',
 ])
 
+/** 趋势线时间范围档位。 */
+export type TrendRange = '1m' | '5m' | '30m' | '1h' | '5h' | '1d'
+
+/** 各档位对应毫秒宽。 */
+export const TREND_RANGE_MS: Record<TrendRange, number> = {
+  '1m': 60_000,
+  '5m': 300_000,
+  '30m': 1_800_000,
+  '1h': 3_600_000,
+  '5h': 18_000_000,
+  '1d': 86_400_000,
+}
+
+/** 各指标趋势线默认值：速度类开 5 分钟，其余关闭（用户选定）。 */
+export const TREND_DEFAULTS: readonly ['speedIn:5m', 'speedOut:5m'] = ['speedIn:5m', 'speedOut:5m']
+
 /** 仪表盘完整配置（扁平字段；settings 写路径 set(field, value) 只接受顶层标量/整体数组）。 */
 export interface MiniDashboardConfig {
   enabled: boolean
@@ -70,6 +86,8 @@ export interface MiniDashboardConfig {
   posY: number
   /** 指标显示顺序（整组覆盖写） */
   metricOrder: MetricId[]
+  /** 各指标趋势线 `"id:range"` 编码数组；未列出的指标为关闭 */
+  metricTrends: string[]
 }
 
 export const CONFIG_DEFAULTS: MiniDashboardConfig = {
@@ -96,6 +114,7 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   posX: -1,
   posY: -1,
   metricOrder: [...METRIC_BASE_ORDER],
+  metricTrends: [...TREND_DEFAULTS],
 }
 
 /** 兼容历史遗留值：过滤未知指标、去重、补齐缺失项，保持完整有序。 */
@@ -111,7 +130,43 @@ export function normalizeConfig(cfg: MiniDashboardConfig): MiniDashboardConfig {
   for (const id of METRIC_BASE_ORDER) {
     if (!seen.includes(id)) seen.push(id)
   }
-  return { ...cfg, metricOrder: seen }
+  const cleanTrends: string[] = []
+  const seenTrend = new Set<string>()
+  const rawTrends = Array.isArray(cfg.metricTrends) ? cfg.metricTrends : []
+  for (const tok of rawTrends) {
+    const parsed = parseTrendToken(tok)
+    if (parsed === null || seenTrend.has(parsed.id)) continue
+    seenTrend.add(parsed.id)
+    cleanTrends.push(encodeTrendToken(parsed.id, parsed.range))
+  }
+  return { ...cfg, metricOrder: seen, metricTrends: cleanTrends }
+}
+
+/** 解析单个 `"id:range"` 趋势编码；非法输入一律返回 null。 */
+export function parseTrendToken(token: unknown): { id: MetricId; range: TrendRange } | null {
+  if (typeof token !== 'string') return null
+  const cut = token.indexOf(':')
+  if (cut <= 0 || token.indexOf(':', cut + 1) !== -1) return null
+  const id = token.slice(0, cut)
+  const range = token.slice(cut + 1)
+  if (!(METRIC_BASE_ORDER as readonly string[]).includes(id)) return null
+  if (!Object.hasOwn(TREND_RANGE_MS, range)) return null
+  return { id: id as MetricId, range: range as TrendRange }
+}
+
+export function encodeTrendToken(id: MetricId, range: TrendRange): string {
+  return `${id}:${range}`
+}
+
+/** 整份配置的 指标→范围 映射；对缺失/脏数据防御式清洗（首个生效）。 */
+export function trendMap(cfg: MiniDashboardConfig): ReadonlyMap<MetricId, TrendRange> {
+  const out = new Map<MetricId, TrendRange>()
+  const tokens = Array.isArray(cfg.metricTrends) ? cfg.metricTrends : []
+  for (const tok of tokens) {
+    const parsed = parseTrendToken(tok)
+    if (parsed !== null && !out.has(parsed.id)) out.set(parsed.id, parsed.range)
+  }
+  return out
 }
 
 export const Config = z.object({
@@ -138,4 +193,5 @@ export const Config = z.object({
   posX: z.number().default(-1),
   posY: z.number().default(-1),
   metricOrder: z.array(z.string()).default([...METRIC_BASE_ORDER]),
+  metricTrends: z.array(z.string()).default([...TREND_DEFAULTS]),
 })
