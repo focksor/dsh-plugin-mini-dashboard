@@ -66,7 +66,9 @@ export class TrendBuffer {
 
 /** 纯几何：序列 → SVG path 字符串（单位空间 0..1×0..1）。
  * X 按 [now-rangeMs, now] 绝对时间映射：右缘恒为最新数据，缓冲不足整窗时
- * 曲线贴右、左侧留空。Y 取窗口内 min/max 加 12% 余量归一化；持平退化为水平中线。 */
+ * 曲线贴右、左侧留空。Y 归一化：窗口全非负时以 0 锚定条带底边（峰值保留 12% 顶部
+ * 余量，0 的实际绘制位上收 1.5%，持平贴底）；仅存在负值时沿用旧窗口 min/max 加双侧
+ * 12% 余量归一化、高值朝上，含负持平仍画水平中线作通用兜底。 */
 export function sparkPaths(
   points: Array<{ t: number; v: number }>,
   rangeMs: number,
