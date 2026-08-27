@@ -106,12 +106,22 @@ export class TrendBuffer {
   }
 }
 
-const PAD = 0.12
+/** 非负分支顶部余量：峰值距条带顶 12%。 */
+const PAD_TOP = 0.12
+/** 含负分支双侧余量：沿用旧 [min,max] 归一化间距。 */
+const PAD_BOTH = 0.12
+/** 底边绘制上收量：防 stroke 半像素被 overflow:hidden 裁掉。 */
+const Y_FLOOR_DRAW = 0.985
 
 /**
  * 序列 → SVG path（viewBox 0..100 × 0..100）。X 按 [now-rangeMs, now] 绝对时间映射
- * （右缘=最新，缓冲年轻时贴右留空）；Y 取窗口 min/max 加 PAD*span 余量归一化，
- * 高值朝上；持平退化为 y=50 水平中线。points<2 返回空串。
+ * （右缘=最新，缓冲年轻时贴右留空）。Y 归一化分三支：
+ * - 全非负（速度/累计值永不为负）：以 0 锚定条带底边、峰值带 PAD_TOP 顶部余量；
+ *   y 写入前统一 clamp 到 Y_FLOOR_DRAW，故 v=0 实际绘制位为底边上收 1.5%；
+ * - 非负持平退化：不再画悬空中线，直接贴底；
+ * - 含负值窗口（真负值兜底）：沿用旧 [min,max] 加 PAD_BOTH 双侧余量归一化，
+ *   高值朝上；含负持平退化为 y=50 水平中线。
+ * points<2 返回空串。
  */
 export function sparkPaths(
   points: Array<{ t: number; v: number }>,
@@ -128,17 +138,29 @@ export function sparkPaths(
   const spanY = hi - lo
   const xOf = (t: number): number =>
     Math.min(Math.max((t - (nowMs - rangeMs)) / rangeMs, 0), 1)
-  const yOf =
-    spanY > 0
-      ? (v: number): number => {
-          const clipped = Math.min(Math.max(v, lo), hi)
-          return 1 - (PAD + ((clipped - lo) / spanY) * (1 - 2 * PAD))
-        }
-      : () => 0.5
+  let yOf: (v: number) => number
+  if (lo >= 0) {
+    // 全非负：零锚定底边（单位空间 y=1），峰值带上收至顶部余量线。
+    const maxV = Math.max(hi, Number.EPSILON)
+    yOf =
+      spanY > 0
+        ? (v: number): number => 1 - (v / maxV) * (1 - PAD_TOP)
+        : () => Y_FLOOR_DRAW
+  } else if (!(spanY > 0)) {
+    yOf = () => 0.5
+  } else {
+    yOf = (v: number): number => {
+      const clipped = Math.min(Math.max(v, lo), hi)
+      return 1 - (PAD_BOTH + ((clipped - lo) / spanY) * (1 - 2 * PAD_BOTH))
+    }
+  }
+  // y 写入前统一 clamp 到 Y_FLOOR_DRAW：非负分支 v=0 的单位空间 1.0 收到 0.985，
+  // 避免 stroke 恰好压 viewBox 边缘被 overflow:hidden 裁半像素；其余分支不受影响。
+  const pyOf = (y: number): number => Math.min(y, Y_FLOOR_DRAW) * 100
   let line = ''
   for (let i = 0; i < points.length; i++) {
     const px = (xOf(points[i]!.t) * 100).toFixed(2)
-    const py = (yOf(points[i]!.v) * 100).toFixed(2)
+    const py = pyOf(yOf(points[i]!.v)).toFixed(2)
     line += `${i === 0 ? 'M' : 'L'}${px} ${py}`
   }
   const xFirst = (xOf(points[0]!.t) * 100).toFixed(2)
