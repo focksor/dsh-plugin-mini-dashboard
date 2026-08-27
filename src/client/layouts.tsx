@@ -75,18 +75,12 @@ export function metricCells(view: DashView, cfg: MiniDashboardConfig, t: LayoutP
   return cells
 }
 
-/** 与 core/trend.ts 的 viewSample 固定顺序一致。 */
+/** 与 core/trend.ts 的 viewSample 固定顺序一致；非速度指标无趋势向量，
+ * 返回 -1 由 series() 越界防护兜底为空序列（条带随之渲染 null）。 */
 function INDEX_OF_TREND(id: MetricId): number {
-  switch (id) {
-    case 'active': return 0
-    case 'todaySessions': return 1
-    case 'speedIn': return 2
-    case 'speedOut': return 3
-    case 'todayIn': return 4
-    case 'todayOut': return 5
-    case 'cacheRead': return 6
-    case 'cacheWrite': return 7
-  }
+  if (id === 'speedIn') return 0
+  if (id === 'speedOut') return 1
+  return -1
 }
 
 export const TREND_STRIP_PX = 16

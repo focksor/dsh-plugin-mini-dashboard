@@ -22,9 +22,9 @@ const NOW = Date.now() - 120_000
 
 function fedBuf() {
   const buf = new TrendBuffer()
-  buf.push(NOW - 60_000, [1, 2, 10, 20, 100, 50, 7, 8])
-  buf.push(NOW - 30_000, [2, 3, 14, 26, 140, 66, 9, 9])
-  buf.push(NOW, [3, 4, 18, 32, 180, 82, 11, 10])
+  buf.push(NOW - 60_000, [10, 20])
+  buf.push(NOW - 30_000, [14, 26])
+  buf.push(NOW, [18, 32])
   return buf
 }
 
@@ -95,10 +95,10 @@ test('未配置/缓冲不足两点时不渲染；Compact 恒为 0', async () => 
     view: { activeCount: 0, todayCount: 0, todayIn: 0, todayOut: 0, todayCacheRead: 0, todayCacheWrite: 0, speedIn: 12, speedOut: 5 },
     cfg: { ...CONFIG_DEFAULTS, metricTrends }, t,
   })
-  const none = await renderComp(React.createElement(GridLayout, { ...props(['active:1m']), buf: fedBuf() }))
+  const none = await renderComp(React.createElement(GridLayout, { ...props(['todayIn:5m']), buf: fedBuf() }))
   assert.equal(none.container.querySelectorAll('.dsh-mdb-trend').length, 0)
   await none.unmount()
-  const thin = await renderComp(React.createElement(GridLayout, { ...props(['speedIn:1m']), buf: (() => { const b = new TrendBuffer(); b.push(NOW, [0,0,1,0,0,0,0,0]); return b })() }))
+  const thin = await renderComp(React.createElement(GridLayout, { ...props(['speedIn:1m']), buf: (() => { const b = new TrendBuffer(); b.push(NOW, [1, 0]); return b })() }))
   assert.equal(thin.container.querySelectorAll('.dsh-mdb-trend').length, 0)
   await thin.unmount()
   const compact = await renderComp(React.createElement(CompactLayout, { ...props(['speedIn:5m']), buf: fedBuf() }))
