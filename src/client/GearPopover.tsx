@@ -43,7 +43,9 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           display: 'flex',
           flexDirection: 'column',
           gap: 6,
-          width: 230,
+          width: 'fit-content',
+          minWidth: 290,
+          maxWidth: 'min(64vw, 460px)',
           maxHeight: `min(70vh, 520px)`,
           overflowY: 'auto',
           padding: 10,
@@ -99,12 +101,12 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         />
         <GridColumnsRow cfg={cfg} services={services} />
         <SliderRow
-          label={services.t('bgTransparency')}
-          value={cfg.bgTransparency}
+          label={services.t('fgTransparency')}
+          value={cfg.fgTransparency}
           min={0}
           max={100}
           writable={writable}
-          onChange={(v) => services.setConfig('bgTransparency', v)}
+          onChange={(v) => services.setConfig('fgTransparency', v)}
         />
         <ToggleRow
           label={services.t('snapToEdge')}
@@ -123,12 +125,12 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           onChange={(v) => services.setConfig('snapThreshold', v)}
         />
         <SliderRow
-          label={services.t('fgTransparency')}
-          value={cfg.fgTransparency}
+          label={services.t('bgTransparency')}
+          value={cfg.bgTransparency}
           min={0}
           max={100}
           writable={writable}
-          onChange={(v) => services.setConfig('fgTransparency', v)}
+          onChange={(v) => services.setConfig('bgTransparency', v)}
         />
         <Divider />
         <SectionCaption text={services.t('secShow')} />

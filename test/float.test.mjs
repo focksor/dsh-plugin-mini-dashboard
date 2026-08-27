@@ -142,7 +142,10 @@ test('右缘手柄调宽：样式实时变化且写回 floatWidth', async () => 
   const m = makeServices()
   const p = await renderOverlay(m.services)
   try {
-    await act(async () => p.container.querySelector('[aria-label="resize-x"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: false, cancelable: true, clientX: 500, clientY: 100 })))
+    await act(async () => {
+      const el = p.container.querySelector('[aria-label="resize-x"]')
+      el.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 500, clientY: 100 }))
+    })
     await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 560, clientY: 100 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
     const w = parseFloat(p.container.querySelector('.dsh-mdb-float').style.width)
@@ -155,7 +158,10 @@ test('下缘手柄调高：写回 floatHeight', async () => {
   const m = makeServices()
   const p = await renderOverlay(m.services)
   try {
-    await act(async () => p.container.querySelector('[aria-label="resize-y"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: false, cancelable: true, clientX: 100, clientY: 300 })))
+    await act(async () => {
+      const el = p.container.querySelector('[aria-label="resize-y"]')
+      el.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 100, clientY: 300 }))
+    })
     await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 100, clientY: 380 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
     assert.equal(parseFloat(p.container.querySelector('.dsh-mdb-float').style.height), 240)

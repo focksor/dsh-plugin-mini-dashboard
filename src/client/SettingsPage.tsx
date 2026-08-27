@@ -89,20 +89,20 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         onChange={(v) => services.setConfig('snapThreshold', v)}
       />
       <SliderRow
-        label={services.t('bgTransparency')}
-        value={cfg.bgTransparency}
-        min={0}
-        max={100}
-        writable={writable}
-        onChange={(v) => services.setConfig('bgTransparency', v)}
-      />
-      <SliderRow
         label={services.t('fgTransparency')}
         value={cfg.fgTransparency}
         min={0}
         max={100}
         writable={writable}
         onChange={(v) => services.setConfig('fgTransparency', v)}
+      />
+      <SliderRow
+        label={services.t('bgTransparency')}
+        value={cfg.bgTransparency}
+        min={0}
+        max={100}
+        writable={writable}
+        onChange={(v) => services.setConfig('bgTransparency', v)}
       />
       <Divider />
       <SectionCaption text={services.t('secShow')} />

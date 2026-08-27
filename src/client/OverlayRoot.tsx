@@ -209,17 +209,20 @@ export function FloatWindow({
   const handleYRef = useRef<HTMLDivElement | null>(null)
   const handleXRef = useRef<HTMLDivElement | null>(null)
   const handleXYRef = useRef<HTMLDivElement | null>(null)
-  const dragRef = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(null)
+  const dragRef = useRef<{ px: number; py: number; moved: boolean } | null>(null)
 
-  /** 拖动移动整窗；释放时按配置吸附边缘并持久化坐标。按钮目标不参与拖动。 */
+  /** 拖动移动整窗；按钮目标不参与。纯点击（无位移）释放时回滚锚定，
+   * 杜绝「点击突变」；有位移则正常跟随并持久化（含吸附）。 */
   const startDrag = (e: MouseEvent): void => {
     const tgt = e.target as HTMLElement | null
     if (tgt !== null && typeof tgt.closest === 'function' && tgt.closest('button') !== null) return
     e.preventDefault()
     e.stopPropagation()
+
     const rect = ref.current?.getBoundingClientRect()
     const base = pos ?? { x: rect?.left ?? window.innerWidth - 260, y: rect?.top ?? 140 }
-    dragRef.current = { px: e.clientX, py: e.clientY, ox: base.x, oy: base.y, moved: false }
+    const restore = pos
+    dragRef.current = { px: e.clientX, py: e.clientY, moved: false }
     posRef.current = base
     setPos(base)
 
@@ -228,8 +231,8 @@ export function FloatWindow({
       if (d === null) return
       d.moved = true
       const next = {
-        x: clamp(d.ox + ev.clientX - d.px, 4, Math.max(window.innerWidth - 90, 90)),
-        y: clamp(d.oy + ev.clientY - d.py, 4, Math.max(window.innerHeight - 60, 60)),
+        x: clamp(base.x + ev.clientX - d.px, 4, Math.max(window.innerWidth - 90, 90)),
+        y: clamp(base.y + ev.clientY - d.py, 4, Math.max(window.innerHeight - 60, 60)),
       }
       posRef.current = next
       setPos(next)
@@ -237,16 +240,28 @@ export function FloatWindow({
     const onUp = (): void => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
-      if (dragRef.current === null) return
-      const moved = dragRef.current.moved
+      const d = dragRef.current
       dragRef.current = null
-      if (!moved) return
+      if (d === null) return
+      if (!d.moved) {
+        // 纯点击：回滚按压前锚定，消除任何视觉突变
+        if (restore !== null) {
+          posRef.current = restore
+          setPos(restore)
+        } else {
+          // 从未有过像素锚定（首次交互就是纯点击）：恢复右/下锚定等价物由
+          // style.pos===null 天然成立，这里清空即可
+          posRef.current = null
+          setPos(null as unknown as FreePos)
+        }
+        return
+      }
       const cfgNow = services.getConfig()
       let latest = posRef.current
       if (latest !== null && cfgNow.snapToEdge) {
         const th = clamp(cfgNow.snapThreshold, 4, 120)
-        const wPx = ref.current?.offsetWidth ?? 240
-        const hPx = ref.current?.offsetHeight ?? 160
+        const wPx = ref.current?.offsetWidth ?? size.w
+        const hPx = ref.current?.offsetHeight ?? (size.h ?? 160)
         const maxX = window.innerWidth - wPx
         const maxY = window.innerHeight - hPx
         const snapped: FreePos = { x: latest.x, y: latest.y }
@@ -268,17 +283,16 @@ export function FloatWindow({
   }
 
   /** 拉伸：axis x=右缘调宽，y=下缘调高，xy=右下角双向。起点=按下时刻的状态尺寸。 */
-  const makeResizeHandler =
+  const startResize =
     (axis: 'x' | 'y' | 'xy') =>
-    (e: Event): void => {
+    (e: React.MouseEvent): void => {
       e.preventDefault()
       e.stopPropagation()
-      const mse = e as unknown as MouseEvent
       const start = {
-        mx: mse.clientX,
-        my: mse.clientY,
-        w: sizeRef.current.w,
-        h: sizeRef.current.h ?? Math.max(initH === null ? 160 : initH, 160),
+        mx: e.clientX,
+        my: e.clientY,
+        w: size.w,
+        h: size.h ?? Math.max(sizeRef.current.h ?? 160, 160),
       }
       let moved = false
 
@@ -288,10 +302,11 @@ export function FloatWindow({
           w: axis === 'y' ? Math.round(start.w) : clamp(Math.round(start.w + ev.clientX - start.mx), 200, Math.max(window.innerWidth - 40, 240)),
           h:
             axis === 'x'
-              ? sizeRef.current.h
+              ? (sizeRef.current.h ?? Math.round(start.h))
               : clamp(Math.round(start.h + ev.clientY - start.my), 120, Math.max(window.innerHeight - 40, 160)),
         }
-        setSizeBoth(n)
+        sizeRef.current = n
+        setSize(n)
       }
       const onUp = (): void => {
         window.removeEventListener('mousemove', onMove)
@@ -306,25 +321,19 @@ export function FloatWindow({
       window.addEventListener('mouseup', onUp)
     }
 
-  // 三向手柄原生直接绑定（绕过合成事件分派的任何环境差异）
+  // 手柄与标题徽标统一原生直绑（跨环境一致性；按钮目标已在 startDrag 内排除）
   useEffect(() => {
-    const binds: Array<[HTMLDivElement | null, 'x' | 'y' | 'xy']> = [
-      [handleYRef.current, 'y'],
-      [handleXRef.current, 'x'],
-      [handleXYRef.current, 'xy'],
+    const binds: Array<[HTMLDivElement | null, (ev: MouseEvent) => void]> = [
+      [handleYRef.current, (ev) => startResize('y')(ev as unknown as React.MouseEvent)],
+      [handleXRef.current, (ev) => startResize('x')(ev as unknown as React.MouseEvent)],
+      [handleXYRef.current, (ev) => startResize('xy')(ev as unknown as React.MouseEvent)],
+      [headRef.current, (ev) => startDrag(ev)],
     ]
     const disposers: Array<() => void> = []
-    for (const [el, axis] of binds) {
+    for (const [el, handler] of binds) {
       if (el === null) continue
-      const handler = makeResizeHandler(axis)
       el.addEventListener('mousedown', handler)
       disposers.push(() => el.removeEventListener('mousedown', handler))
-    }
-    // 标题徽标同样原生绑定，保证拖动路径一致
-    const headEl = headRef.current
-    if (headEl !== null) {
-      headEl.addEventListener('mousedown', startDrag)
-      disposers.push(() => headEl.removeEventListener('mousedown', startDrag))
     }
     return () => {
       for (const d of disposers) d()
@@ -411,8 +420,7 @@ export function FloatWindow({
           top: 8,
           left: '50%',
           transform: 'translateX(-50%)',
-          width: 'max-content',
-          maxWidth: 'calc(100% - 24px)',
+          width: '72%',
           zIndex: 30,
           display: 'flex',
           alignItems: 'center',

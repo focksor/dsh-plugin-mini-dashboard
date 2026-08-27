@@ -100,7 +100,7 @@ export function SliderRow(props: {
 }): React.ReactElement {
   return (
     <label style={rowStyle}>
-      <span style={{ whiteSpace: 'nowrap' }}>{props.label}</span>
+      <span style={{ whiteSpace: 'nowrap', width: '9em', overflow: 'hidden', textOverflow: 'ellipsis' }} title={props.label}>{props.label}</span>
       <input
         type="range"
         min={props.min}
@@ -109,9 +109,9 @@ export function SliderRow(props: {
         value={props.value}
         disabled={!props.writable}
         onChange={(e) => props.onChange(Number(e.target.value))}
-        style={{ flex: 1 }}
+        style={{ flex: 1, minWidth: 90 }}
       />
-      <span style={{ fontVariantNumeric: 'tabular-nums', width: 34, textAlign: 'right' }}>
+      <span style={{ fontVariantNumeric: 'tabular-nums', width: 42, textAlign: 'right', flexShrink: 0 }}>
         {props.value}
         {props.suffix ?? ''}
       </span>
