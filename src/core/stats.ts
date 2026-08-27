@@ -107,6 +107,76 @@ export function cumulativeTotals(rows: RowLike[]): { inTotal: number; outTotal: 
 }
 
 /**
+ * 实时流估算采用的固定密度启发式：与宿主 token-meter 的 estimate 一致
+ * （CHARS_PER_TOKEN = 4），保证估算值与产品内其它估算同刻度。
+ */
+export const CHARS_PER_TOKEN = 4
+
+/** 会话实时流 partial（chat.legacy.partial）与流式块的最小读取面。 */
+export interface StreamPartialFace {
+  turn?: number
+  step?: number
+  blocks?: readonly { kind?: unknown; text?: unknown; name?: unknown; argsRaw?: unknown }[]
+}
+
+/**
+ * 统计一次流式 partial 的字符量：text/reasoning 按 text，tool-call 按
+ * name+argsRaw。模型 completion 恒以这些块产出，故该字符量是请求内
+ * output 增长的唯一客户端可见信号（provider usage 在请求结束才到达）。
+ * includeReasoning=false 时思考段不计入。
+ */
+export function streamChars(partial: StreamPartialFace | null | undefined, includeReasoning: boolean): number {
+  const blocks = partial?.blocks
+  if (!Array.isArray(blocks)) return 0
+  let total = 0
+  for (const block of blocks) {
+    switch (block?.kind) {
+      case 'text':
+      case 'reasoning': {
+        if (block.kind === 'reasoning' && !includeReasoning) break
+        if (typeof block.text === 'string') total += block.text.length
+        break
+      }
+      case 'tool-call': {
+        if (typeof block.name === 'string') total += block.name.length
+        if (typeof block.argsRaw === 'string') total += block.argsRaw.length
+        break
+      }
+      default:
+        break
+    }
+  }
+  return total
+}
+
+/**
+ * 流式节奏累计器：把每次观察到的「partial 字符量」折算成单调不减的累计
+ * 字符序列。步进更替会让 partial 突然变小（新 step 的 blocks 从零开始），
+ * 此时差分钳制为 0 并重立基线——既有增量不丢、负差分不重复计数。
+ */
+export class StreamPaceMeter {
+  private lastRaw = 0
+  private acc = 0
+  /** 首次观察只立基线：挂载时 partial 可能已含存量字符，不能记成瞬时爆发。 */
+  private armed = false
+
+  /** 观察一次原始字符量，返回累计后的单调总量。 */
+  observe(raw: number): number {
+    if (this.armed && raw > this.lastRaw) this.acc += raw - this.lastRaw
+    this.armed = true
+    this.lastRaw = raw
+    return this.acc
+  }
+
+  /** 全量重置（切换统计对象 / 字符口径变化）；下一次观察重立基线。 */
+  reset(): void {
+    this.lastRaw = 0
+    this.acc = 0
+    this.armed = false
+  }
+}
+
+/**
  * 滚动窗口速率。契约：调用方每个刷新 tick 推一次「当前累计总量」；
  * 窗口内的首尾差分即为速率，空闲 tick 的零增量让速率自然衰减为 0。
  * 累计值回退（speedScope 切换 / 会话集合变化）时重置基线，避免负差分。

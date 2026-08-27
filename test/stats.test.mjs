@@ -7,6 +7,9 @@ import {
   sumUsage,
   cumulativeTotals,
   SpeedWindow,
+  StreamPaceMeter,
+  CHARS_PER_TOKEN,
+  streamChars,
   buildView,
 } from '../src/core/stats.ts'
 import { formatTokens, formatRate } from '../src/core/format.ts'
@@ -122,3 +125,54 @@ test('formatTokens 与 formatRate', () => {
   assert.equal(formatRate(0), '0/s')
   assert.equal(formatRate(12.34), '12.3/s')
 })
+
+// ===== 思考中的实时流估算（修复：请求内 usage 不到达导致速度恒 0）=====
+
+function partial(blocks) {
+  return { turn: 3, step: 2, blocks }
+}
+
+const streamFixture = () => [
+  { kind: 'reasoning', text: 'abcdef' },
+  { kind: 'text', text: 'abcd' },
+  { kind: 'tool-call', name: 'tool', argsRaw: '{}' },
+]
+
+test('CHARS_PER_TOKEN 与 DSH 固定密度启发式一致', () => {
+  assert.equal(CHARS_PER_TOKEN, 4)
+})
+
+test('streamChars 按块类型计字符；includeReasoning 控制思考段', () => {
+  // reasoning 6 + text 4 + args 2 + name 4 = 16
+  assert.equal(streamChars(partial(streamFixture()), true), 16)
+  // 关闭思考段：6 不计入
+  assert.equal(streamChars(partial(streamFixture()), false), 10)
+})
+
+test('streamChars 边界：null partial / 非 blocks / 非字符串字段按 0 计', () => {
+  assert.equal(streamChars(null, true), 0)
+  assert.equal(streamChars(undefined, true), 0)
+  assert.equal(streamChars({}, true), 0)
+  assert.equal(
+    streamChars(partial([{ kind: 'text' }, { kind: 'text', text: 42 }, { kind: 'other' }]), true),
+    0,
+  )
+})
+
+test('StreamPaceMeter 累计单调增长并输出累计字符', () => {
+  const m = new StreamPaceMeter()
+  assert.equal(m.observe(10), 0) // 基线
+  assert.equal(m.observe(25), 15)
+  assert.equal(m.observe(40), 30)
+  assert.equal(m.observe(40), 30) // 无增量
+})
+
+test('StreamPaceMeter 步进重置（partial 缩小）时钳制为 0 并重立基线', () => {
+  const m = new StreamPaceMeter()
+  m.observe(100)
+  assert.equal(m.observe(120), 20)
+  // 新 step：blocks 重置变小 → 差分被钳制，基线重立
+  assert.equal(m.observe(5), 20)
+  assert.equal(m.observe(9), 24)
+})
+

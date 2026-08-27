@@ -1,5 +1,5 @@
 import type { MiniDashboardConfig } from '../config.ts'
-import type { RowLike } from '../core/stats.ts'
+import type { RowLike, StreamPartialFace } from '../core/stats.ts'
 
 /** 会话列表快照的最小读取面（真实来源：ctx.get('sessions').list）。 */
 export interface SessionListStateFace {
@@ -43,4 +43,12 @@ export interface ClientServices {
   t(key: string): string
   /** cordis timer 包装：返回 disposer。 */
   interval(fn: () => void, ms: number): () => void
+  /**
+   * 读一个会话的实时流 partial（宿主 SessionFace.chat.legacy.partial 的投影）。
+   * 会话未打开 / 服务缺失 / 未绑定返回 null；请求内 usage 到达前，这是
+   * output 增长的唯一客户端可见信号。
+   */
+  getLivePartial(sessionId: string | undefined): StreamPartialFace | null
+  /** 订阅该会话实时流变化（chunk 到达即触发）；服务缺失时为 noop。 */
+  subscribeLive(sessionId: string | undefined, cb: () => void): () => void
 }

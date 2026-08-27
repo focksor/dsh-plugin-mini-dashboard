@@ -117,3 +117,69 @@ test('缺 slots 服务时不注册', () => {
   const ctx = makeCtx({ hasSlots: false })
   assert.doesNotThrow(() => mod.apply(ctx))
 })
+
+// ===== 实时流读取面（binding.session 的最小投影）=====
+
+function makeSessionWithPartial(partial, hooks = {}) {
+  const listeners = new Set()
+  let snap = { chat: { legacy: { partial } } }
+  return {
+    sessionFace: {
+      getSnapshot: () => snap,
+      subscribe: (fn) => {
+        listeners.add(fn)
+        hooks.subscribed?.()
+        return () => {
+          listeners.delete(fn)
+          hooks.unsubscribed?.()
+        }
+      },
+    },
+    notify(nextPartial) {
+      snap = { chat: { legacy: { partial: nextPartial } } }
+      for (const l of [...listeners]) l()
+    },
+    listeners,
+  }
+}
+
+test('resolveServices 暴露实时流读取面：读 chat.legacy.partial 并可订阅', () => {
+  const live = makeSessionWithPartial({ turn: 1, step: 1, blocks: [{ kind: 'text', text: 'hi' }] })
+  const ctx = makeCtx()
+  const origGet = ctx.get
+  ctx.get = (key) => {
+    if (key === 'sessions') {
+      return {
+        list: { getSnapshot: () => ({ ids: [], byId: {}, current: 's1' }), subscribe: () => () => {} },
+        binding: (id) => (id === 's1' ? { sessionId: id, session: live.sessionFace } : undefined),
+      }
+    }
+    return origGet(key)
+  }
+  mod.apply(ctx)
+  const services = findReg(ctx, 'shell.overlay').component().props.services
+
+  assert.equal(typeof services.getLivePartial, 'function')
+  assert.deepEqual(services.getLivePartial('s1'), { turn: 1, step: 1, blocks: [{ kind: 'text', text: 'hi' }] })
+
+  let notified = 0
+  const dispose = services.subscribeLive('s1', () => notified++)
+  assert.equal(live.listeners.size, 1)
+  live.notify({ turn: 1, step: 1, blocks: [{ kind: 'reasoning', text: '思考中…' }] })
+  assert.equal(notified, 1)
+  // 未绑定会话安全退化
+  assert.equal(services.getLivePartial(undefined), null)
+  assert.equal(services.getLivePartial('missing'), null)
+  dispose()
+  assert.equal(live.listeners.size, 0)
+})
+
+test('无 binding 能力时实时流面安全退化', () => {
+  const ctx = makeCtx() // sessionsSvc 无 binding
+  mod.apply(ctx)
+  const services = findReg(ctx, 'shell.overlay').component().props.services
+  assert.equal(services.getLivePartial('s1'), null)
+  assert.equal(typeof services.subscribeLive('s1', () => {}), 'function')
+  assert.doesNotThrow(() => services.getLivePartial(undefined))
+})
+

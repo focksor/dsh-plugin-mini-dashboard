@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { CONFIG_DEFAULTS } from '../config.ts'
 import {
+  CHARS_PER_TOKEN,
   SpeedWindow,
+  StreamPaceMeter,
   buildView,
   cumulativeTotals,
+  streamChars,
   visibleRows,
   type DashView,
   type RowLike,
@@ -53,13 +56,24 @@ export function useDashboardView(services: ClientServices): {
   )
   const [, setTick] = useState(0)
   const speedRef = useRef<SpeedWindow | null>(null)
+  /** 流式估算窗口：provider usage 在请求结束才到达，思考/生成期间用客户端可见的
+   *  partial 字符增长（DSH 固定密度 4 char ≈ 1 token）补足实时输出速度。 */
+  const streamSpeedRef = useRef<SpeedWindow | null>(null)
+  const streamMeterRef = useRef<StreamPaceMeter | null>(null)
+  if (streamMeterRef.current === null) streamMeterRef.current = new StreamPaceMeter()
   const lastWindowMs = useRef<number>(-1)
   const wantWindowMs = (): number => (cfgSafe.speedIncludeReasoning ? 10_000 : 30_000)
+  const includeReasoningRef = useRef(cfgSafe.speedIncludeReasoning)
+  includeReasoningRef.current = cfgSafe.speedIncludeReasoning
   if (speedRef.current === null || lastWindowMs.current !== wantWindowMs()) {
     speedRef.current = new SpeedWindow(wantWindowMs())
+    // 窗口尺寸随「包含思考」开关变化 = 字符口径变化：重建窗口并重立字符基线
+    streamSpeedRef.current = new SpeedWindow(wantWindowMs())
+    streamMeterRef.current.reset()
     lastWindowMs.current = wantWindowMs()
   }
   const scopeKeyRef = useRef('')
+  const liveSidRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     if (!cfgSafe.enabled) return () => {}
@@ -81,9 +95,45 @@ export function useDashboardView(services: ClientServices): {
     }
     const cum = cumulativeTotals(scoped)
     speed.push(Date.now(), cum.inTotal, cum.outTotal)
+    // 流式窗口与主窗口同节拍补采样：驱动空闲衰减与估算刷新（无增量时速率归零）
+    const streamSpeed = streamSpeedRef.current
+    const meter = streamMeterRef.current
+    if (streamSpeed !== null && meter !== null) {
+      const partial = services.getLivePartial?.(listSnapshot.current) ?? null
+      streamSpeed.push(Date.now(), 0, meter.observe(streamChars(partial, includeReasoningRef.current)))
+    }
   })
 
-  const view = buildView(visibleRows(Object.values(listSnapshot.byId)), speedRef.current.rates(), Date.now())
+  // 实时流订阅：chunk 到达即采样（只写 refs 不触发渲染；重渲染由刷新节拍驱动）
+  useEffect(() => {
+    if (!cfgSafe.enabled) return undefined
+    const subscribeLive = services.subscribeLive
+    if (typeof subscribeLive !== 'function') return undefined
+    const sid = listSnapshot.current
+    if (liveSidRef.current !== sid) {
+      liveSidRef.current = sid
+      streamMeterRef.current?.reset()
+      streamSpeedRef.current?.reset()
+    }
+    const sample = (): void => {
+      const streamSpeed = streamSpeedRef.current
+      const meter = streamMeterRef.current
+      if (streamSpeed === null || meter === null) return
+      const partial = services.getLivePartial?.(sid) ?? null
+      streamSpeed.push(Date.now(), 0, meter.observe(streamChars(partial, includeReasoningRef.current)))
+    }
+    sample()
+    return subscribeLive.call(services, sid, sample)
+  }, [services, cfgSafe.enabled, listSnapshot.current])
+
+  // 输出速度取双通道较大者：思考/生成中来自流式估算，步进爆发来自 provider 口径差分
+  const rates = speedRef.current.rates()
+  const estOutPerSec = (streamSpeedRef.current?.rates().outPerSec ?? 0) / CHARS_PER_TOKEN
+  const view = buildView(
+    visibleRows(Object.values(listSnapshot.byId)),
+    { inPerSec: rates.inPerSec, outPerSec: Math.max(rates.outPerSec, estOutPerSec) },
+    Date.now(),
+  )
   return { view, cfgSafe }
 }
 
@@ -161,8 +211,10 @@ export function FloatWindow({
   const handleXYRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(null)
 
-  /** 拖动移动整窗；释放时按配置吸附边缘并持久化坐标。 */
+  /** 拖动移动整窗；释放时按配置吸附边缘并持久化坐标。按钮目标不参与拖动。 */
   const startDrag = (e: MouseEvent): void => {
+    const tgt = e.target as HTMLElement | null
+    if (tgt !== null && typeof tgt.closest === 'function' && tgt.closest('button') !== null) return
     e.preventDefault()
     e.stopPropagation()
     const rect = ref.current?.getBoundingClientRect()
@@ -280,13 +332,13 @@ export function FloatWindow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 双层透明度：背景层控制模糊/染色强度，前景层控制指标内容；配置期抬升保证可读
+  // 双层透明度：纯映射，无任何状态期间的特殊抬升
   const bgT = clamp(cfgSafe.bgTransparency, 0, 100) / 100
   const fgT = clamp(cfgSafe.fgTransparency, 0, 100) / 100
-  const glassVisible = gearOpen ? Math.max(1 - bgT, 0.9) : 1 - bgT
-  const contentOpacity = gearOpen ? Math.max(1 - fgT, 0.9) : 1 - fgT
-  const blurPx = Math.round(2 + 16 * glassVisible)
-  const tintPct = Math.round(6 * glassVisible)
+  const glassFullyOff = bgT >= 0.999
+  const blurPx = Math.round(18 * (1 - bgT))
+  const tintPct = Math.round(6 * (1 - bgT))
+  const contentOpacity = 1 - fgT
   const headShown = headVisible || gearOpen
 
   return (
@@ -325,9 +377,13 @@ export function FloatWindow({
           borderRadius: 10,
           pointerEvents: 'none',
           zIndex: 0,
-          background: `color-mix(in srgb, CanvasText ${tintPct}%, transparent)`,
-          backdropFilter: `blur(${blurPx}px) saturate(150%)`,
-          WebkitBackdropFilter: `blur(${blurPx}px) saturate(150%)`,
+          ...(glassFullyOff
+            ? { background: 'transparent', backdropFilter: 'none', WebkitBackdropFilter: 'none' }
+            : {
+                background: `color-mix(in srgb, CanvasText ${tintPct}%, transparent)`,
+                backdropFilter: `blur(${blurPx}px) saturate(150%)`,
+                WebkitBackdropFilter: `blur(${blurPx}px) saturate(150%)`,
+              }),
         }}
       />
       {/* 指标内容卡（独立盒子） */}
@@ -352,9 +408,11 @@ export function FloatWindow({
         className="dsh-mdb-head dsh-mdb-drag"
         style={{
           position: 'absolute',
-          top: -12,
-          left: 10,
-          right: 40,
+          top: 8,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: 'max-content',
+          maxWidth: 'calc(100% - 24px)',
           zIndex: 30,
           display: 'flex',
           alignItems: 'center',

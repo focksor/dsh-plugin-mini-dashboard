@@ -2,6 +2,7 @@ import React from 'react'
 import { CONFIG_DEFAULTS, NS, normalizeConfig } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
+import type { StreamPartialFace } from '../core/stats.ts'
 import { OverlayRoot } from './OverlayRoot.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
 
@@ -94,6 +95,47 @@ type LocaleFace = {
 
 function resolveServices(ctx: CtxLike): ClientServices {
   const sessions = ctx.get('sessions') as ClientServices['sessions'] | undefined
+
+  // 实时流读取面：经 sessions.binding(id).session（SessionFace，可观察快照）
+  // 读 chat.legacy.partial。binding 对当前会话是宿主既定打开路径
+  // （staging 即 open 信号），此处只读不触发 open。
+  const bindingSessionOf = (id: string | undefined):
+    { getSnapshot?: () => unknown; subscribe?: (fn: () => void) => () => void } | undefined => {
+    if (id === undefined) return undefined
+    try {
+      const bind = (sessions as unknown as { binding?: (sid: string) => { session?: unknown } } | undefined)?.binding
+      if (typeof bind !== 'function') return undefined
+      const session = bind.call(sessions, id)?.session as
+        | { getSnapshot?: () => unknown; subscribe?: (fn: () => void) => () => void }
+        | undefined
+      return typeof session?.getSnapshot === 'function' || typeof session?.subscribe === 'function'
+        ? session
+        : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  const getLivePartial = (id: string | undefined): StreamPartialFace | null => {
+    try {
+      const snapshot = bindingSessionOf(id)?.getSnapshot?.() as
+        | { chat?: { legacy?: { partial?: StreamPartialFace | null } } }
+        | undefined
+      return snapshot?.chat?.legacy?.partial ?? null
+    } catch {
+      return null
+    }
+  }
+
+  const subscribeLive = (id: string | undefined, cb: () => void): (() => void) => {
+    const session = bindingSessionOf(id)
+    if (session === undefined || typeof session.subscribe !== 'function') return () => {}
+    try {
+      return session.subscribe(cb) ?? (() => {})
+    } catch {
+      return () => {}
+    }
+  }
 
   let scope: ConfigScopeFace | undefined
   const binder = ctx.get('settingsScope') as ScopeBinder | undefined
@@ -198,6 +240,8 @@ function resolveServices(ctx: CtxLike): ClientServices {
     configWritable: scope !== undefined,
     t,
     interval: (fn, ms) => ctx.interval(fn, ms),
+    getLivePartial,
+    subscribeLive,
   }
 }
 
