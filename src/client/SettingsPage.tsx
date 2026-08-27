@@ -3,11 +3,10 @@ import { showFloatWindow } from './OverlayRoot.tsx'
 import type { ClientServices } from './services.ts'
 import {
   Divider,
-  ExpandedVisibleToggles,
   GridColumnsRow,
-  MetricOrderRows,
   REFRESH_CHOICES,
   SelectRow,
+  SortableVisibleList,
   ToggleRow,
   TransparencyRow,
 } from './fields.tsx'
@@ -86,11 +85,11 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
       />
       <GridColumnsRow cfg={cfg} services={services} />
       <TransparencyRow cfg={cfg} services={services} />
-      <ExpandedVisibleToggles cfg={cfg} services={services} />
+      <TransparencyRow cfg={cfg} services={services} />
       <Divider />
-      <div style={{ fontSize: 11, opacity: 0.7 }}>{services.t('metricOrder')}</div>
-      <MetricOrderRows cfg={cfg} services={services} />
-                {!writable ? (
+                <Divider />
+      <SortableVisibleList cfg={cfg} services={services} />
+      {!writable ? (
         <div style={{ opacity: 0.7, fontSize: 11 }}>{services.t('configUnavailable')}</div>
       ) : null}
       <div style={{ opacity: 0.6, fontSize: 11 }}>{services.t('configHint')}</div>

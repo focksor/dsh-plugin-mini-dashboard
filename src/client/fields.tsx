@@ -1,5 +1,5 @@
 import React from 'react'
-import { METRIC_BASE_ORDER, type MiniDashboardConfig } from '../config.ts'
+import { METRIC_BASE_ORDER, type MetricId, type MiniDashboardConfig } from '../config.ts'
 import type { ClientServices } from './services.ts'
 
 export const REFRESH_CHOICES: MiniDashboardConfig['refreshMs'][] = [1000, 2000, 5000, 10000, 30000]
@@ -70,6 +70,108 @@ export function ToggleRow(props: {
 export interface FieldProps {
   cfg: MiniDashboardConfig
   services: ClientServices
+}
+
+const VIS_KEYS: Array<[keyof MiniDashboardConfig, string]> = [
+  ['activeVisible', 'active'],
+  ['todaySessionsVisible', 'todaySessions'],
+  ['speedInVisible', 'speedIn'],
+  ['speedOutVisible', 'speedOut'],
+  ['todayInVisible', 'todayIn'],
+  ['todayOutVisible', 'todayOut'],
+  ['todayCacheVisible', 'cache'],
+]
+const LABEL_BY_ID: Record<string, string> = {
+  active: 'active',
+  todaySessions: 'todaySessions',
+  speedIn: 'speedIn',
+  speedOut: 'speedOut',
+  todayIn: 'todayIn',
+  todayOut: 'todayOut',
+  cache: 'cache',
+}
+
+/**
+ * 可显示项列表：每行前有「≡」三横拖拽手柄，可上下拖动调整顺序；
+ * 顺序整组写回 metricOrder，勾选即时写回对应可见字段。
+ */
+export function SortableVisibleList({ cfg, services }: FieldProps): React.ReactElement {
+  const rawOrder = cfg.metricOrder?.length ? cfg.metricOrder : METRIC_BASE_ORDER
+  const order = rawOrder.filter((id, i, arr) => arr.indexOf(id) === i)
+  const [dragId, setDragId] = React.useState<MetricId | null>(null)
+  const [overId, setOverId] = React.useState<MetricId | null>(null)
+
+  const commitReorder = (from: MetricId, to: MetricId): void => {
+    if (from === to) return
+    const next = [...order]
+    const fromIdx = next.indexOf(from)
+    const toIdx = next.indexOf(to)
+    if (fromIdx < 0 || toIdx < 0) return
+    next.splice(fromIdx, 1)
+    next.splice(toIdx, 0, from)
+    services.setConfig('metricOrder', next)
+  }
+
+  const rowSt = (id: string): React.CSSProperties => ({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 11,
+    padding: '1px 2px',
+    borderRadius: 4,
+    opacity: dragId === id ? 0.35 : 1,
+    background: overId === id && dragId !== null && dragId !== id ? 'color-mix(in srgb, currentColor 10%, transparent)' : 'transparent',
+  })
+  const gripSt: React.CSSProperties = {
+    cursor: services.configWritable ? 'grab' : 'default',
+    opacity: 0.5,
+    fontSize: 12,
+    lineHeight: 1,
+    letterSpacing: -1,
+    userSelect: 'none',
+  }
+
+  return (
+    <>
+      {order.map((id) => {
+        const flagKey = VIS_KEYS.find(([k, labelKey]) => labelKey === id)?.[0] ?? 'activeVisible'
+        return (
+          <div
+            key={id}
+            draggable={services.configWritable}
+            onDragStart={(e) => {
+              setDragId(id)
+              e.dataTransfer.effectAllowed = 'move'
+              try { e.dataTransfer.setData('text/plain', id) } catch {}
+            }}
+            onDragOver={(e) => {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              setOverId(id)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              commitReorder(dragId ?? id, id)
+              setDragId(null); setOverId(null)
+            }}
+            onDragEnd={() => { setDragId(null); setOverId(null) }}
+            style={rowSt(id)}
+          >
+            <span style={gripSt} title="drag">≡</span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(cfg[flagKey])}
+                disabled={!services.configWritable}
+                onChange={(e2) => services.setConfig(flagKey as string, e2.target.checked)}
+              />
+              <span>{services.t(LABEL_BY_ID[id])}</span>
+            </label>
+          </div>
+        )
+      })}
+    </>
+  )
 }
 
 /** 网格每行列数。 */
@@ -163,31 +265,5 @@ export function MetricOrderRows({ cfg, services }: FieldProps): React.ReactEleme
 export function Divider(): React.ReactElement {
   return (
     <div style={{ borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)', margin: '2px 0' }} />
-  )
-}
-
-/** 展开态七项显隐。 */
-export function ExpandedVisibleToggles({ cfg, services }: FieldProps): React.ReactElement {
-  const KEYS: Array<[keyof MiniDashboardConfig, string]> = [
-    ['activeVisible', 'active'],
-    ['todaySessionsVisible', 'todaySessions'],
-    ['speedInVisible', 'speedIn'],
-    ['speedOutVisible', 'speedOut'],
-    ['todayInVisible', 'todayIn'],
-    ['todayOutVisible', 'todayOut'],
-    ['todayCacheVisible', 'cache'],
-  ]
-  return (
-    <>
-      {KEYS.map(([key, labelKey]) => (
-        <ToggleRow
-          key={key}
-          label={`${services.t('show')} · ${services.t(labelKey)}`}
-          checked={Boolean(cfg[key])}
-          writable={services.configWritable}
-          onChange={(v) => services.setConfig(key, v)}
-        />
-      ))}
-    </>
   )
 }

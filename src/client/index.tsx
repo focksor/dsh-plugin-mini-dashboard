@@ -2,7 +2,7 @@ import React from 'react'
 import { CONFIG_DEFAULTS, NS } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
-import { FLOAT_HEAD_CSS, OverlayRoot } from './OverlayRoot.tsx'
+import { OverlayRoot } from './OverlayRoot.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
 
 export const name = 'dsh-mini-dashboard'
@@ -33,7 +33,6 @@ const DICT = {
     speedScope: '速度统计',
     allSessions: '所有会话',
     currentSession: '当前会话',
-    includeSubSessions: '包含子会话',
     cacheSplit: '缓存读写分开',
     show: '显示',
     compact: '单行',
@@ -64,7 +63,6 @@ const DICT = {
     speedScope: 'Speed scope',
     allSessions: 'All sessions',
     currentSession: 'Current session',
-    includeSubSessions: 'Include subagents',
     cacheSplit: 'Split cache read/write',
     show: 'Show',
     compact: 'Compact',
@@ -196,19 +194,7 @@ function resolveServices(ctx: CtxLike): ClientServices {
   }
 }
 
-function insertFloatHeadCss(ctx: CtxLike): void {
-  for (const key of ['styles', 'style'] as const) {
-    const face = ctx.get(key) as { insert?: (css: string) => (() => void) | void } | undefined
-    const insertFn = face?.insert
-    if (typeof insertFn === 'function') {
-      ctx.effect(() => insertFn(FLOAT_HEAD_CSS))
-      return
-    }
-  }
-}
-
 export function apply(ctx: CtxLike): void {
-  insertFloatHeadCss(ctx)
   const slots = ctx.get('slots') as
     | {
         inject(name: string, cb: () => void): void

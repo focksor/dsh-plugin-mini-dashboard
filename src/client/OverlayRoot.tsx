@@ -18,12 +18,6 @@ const EMPTY_LIST: { ids: readonly string[]; byId: Record<string, RowLike>; curre
   current: undefined,
 }
 
-/** 悬浮窗头部仅 hover 显示的样式（只作用于本插件自身类名）。 */
-export const FLOAT_HEAD_CSS = [
-  '.dsh-mdb-float .dsh-mdb-head{opacity:0;transition:opacity .15s ease;}',
-  '.dsh-mdb-float:hover .dsh-mdb-head,.dsh-mdb-float:focus-within .dsh-mdb-head{opacity:1;}',
-].join('')
-
 /** 跨组件（设置页 ↔ 悬浮窗）共享的浮层开关。 */
 const floatOpenStore = {
   open: true,
@@ -152,6 +146,7 @@ export function FloatWindow({
   const [size, setSize] = useState<FreeSize>(initialSize)
   const posRef = useRef<FreePos | null>(pos)
   const [gearOpen, setGearOpen] = useState(false)
+  const [headVisible, setHeadVisible] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(null)
 
@@ -236,21 +231,33 @@ export function FloatWindow({
         gap: 4,
         padding: 8,
         borderRadius: 10,
-        border: '1px solid color-mix(in srgb, CanvasText 22%, transparent)',
-        /* 背景与 DSH 同源：优先应用表面色变量，缺失时回退系统色 */
-        background: 'var(--dsh-bg, var(--dsh-surface, Canvas))',
-        color: 'var(--dsh-text, CanvasText)',
-        boxShadow: '0 10px 32px rgba(0,0,0,0.35)',
+        border: '1px solid color-mix(in srgb, CanvasText 18%, transparent)',
+        /* 背景与 DSH 同步：自身近乎全透 + 强模糊，直接呈现下层应用内容 */
+        background: 'color-mix(in srgb, CanvasText 6%, transparent)',
+        backdropFilter: 'blur(18px) saturate(150%)',
+        WebkitBackdropFilter: 'blur(18px) saturate(150%)',
+        color: 'CanvasText',
+        boxShadow: '0 10px 32px rgba(0,0,0,0.28)',
         fontSize: 12,
         opacity: effectiveOpacity,
         ...(pos === null ? { right: 24, bottom: 140 } : { left: pos.x, top: pos.y }),
       }}
       onClick={(e) => e.stopPropagation()}
+      onMouseEnter={() => setHeadVisible(true)}
+      onMouseLeave={() => setHeadVisible(gearOpen)}
     >
       <div
         className="dsh-mdb-head dsh-mdb-drag"
         onMouseDown={startDrag}
-        style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'move', userSelect: 'none' }}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 4,
+          cursor: 'move',
+          userSelect: 'none',
+          opacity: headVisible || gearOpen ? 1 : 0,
+          transition: 'opacity .15s ease',
+        }}
       >
         <span style={{ flex: 1, opacity: 0.65, fontSize: 10, letterSpacing: 0.5 }}>dashboard</span>
         <button
@@ -278,12 +285,8 @@ export function FloatWindow({
       </div>
       <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
         {layoutBody(view, cfgSafe, services)}
-        {gearOpen ? (
-          <div style={{ position: 'relative' }}>
-            <GearPopover services={services} onClose={() => setGearOpen(false)} />
-          </div>
-        ) : null}
       </div>
+      {gearOpen ? <GearPopover services={services} onClose={() => setGearOpen(false)} /> : null}
       <div
         aria-label="resize"
         onMouseDown={startResize}
@@ -291,9 +294,10 @@ export function FloatWindow({
           position: 'absolute',
           right: 0,
           bottom: 0,
-          width: 14,
-          height: 14,
+          width: 16,
+          height: 16,
           cursor: 'nwse-resize',
+          zIndex: 6,
         }}
       />
     </div>

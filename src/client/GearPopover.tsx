@@ -2,11 +2,10 @@ import React, { useEffect, useState } from 'react'
 import type { ClientServices } from './services.ts'
 import {
   Divider,
-  ExpandedVisibleToggles,
   GridColumnsRow,
-  MetricOrderRows,
   REFRESH_CHOICES,
   SelectRow,
+  SortableVisibleList,
   ToggleRow,
   TransparencyRow,
 } from './fields.tsx'
@@ -38,14 +37,15 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         className="dsh-mdb-popover"
         style={{
           position: 'absolute',
+          left: 0,
           right: 0,
-          top: 'calc(100% + 8px)',
-          zIndex: 11,
+          top: 30,
+          zIndex: 60,
           display: 'flex',
           flexDirection: 'column',
           gap: 6,
-          minWidth: 200,
-          maxHeight: 360,
+          width: 'auto',
+          maxHeight: '100%',
           overflowY: 'auto',
           padding: 10,
           borderRadius: 8,
@@ -98,12 +98,11 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           writable={writable}
           onChange={(v) => services.setConfig('cacheSplit', v)}
         />
+        <Divider />
+        <SortableVisibleList cfg={cfg} services={services} />
         <GridColumnsRow cfg={cfg} services={services} />
         <TransparencyRow cfg={cfg} services={services} />
-        <ExpandedVisibleToggles cfg={cfg} services={services} />
         <Divider />
-        <div style={{ fontSize: 11, opacity: 0.7 }}>{services.t('metricOrder')}</div>
-        <MetricOrderRows cfg={cfg} services={services} />
                 {!writable ? (
           <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>
         ) : null}

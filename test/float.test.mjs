@@ -14,7 +14,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const React = (await import('react')).default
 const { createRoot } = await import('react-dom/client')
 const { act } = React
-const { OverlayRoot, showFloatWindow, FLOAT_HEAD_CSS } = await import('../.testout/overlay-root.mjs')
+const { OverlayRoot } = await import('../.testout/overlay-root.mjs')
 const { CONFIG_DEFAULTS, METRIC_BASE_ORDER } = await import('../src/config.ts')
 
 const NOW = Date.now()
@@ -127,6 +127,17 @@ test('#8 指标按 metricOrder 排列渲染', async () => {
   } finally { await p.unmount() }
 })
 
-test('hover 头部样式表已注册（仅本插件类名）', async () => {
-  assert.ok(FLOAT_HEAD_CSS.includes('.dsh-mdb-float:hover .dsh-mdb-head'))
+test('#5 标题栏 hover 显示：进入浮现、离开隐藏；齿轮打开时常显', async () => {
+  const m = makeServices()
+  const p = await renderOverlay(m.services)
+  try {
+    const f = p.container.querySelector('.dsh-mdb-float')
+    const head = f.querySelector('.dsh-mdb-head')
+    await act(async () => f.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
+    assert.equal(head.style.opacity, '1', 'hover 后可见')
+    await act(async () => f.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })))
+    assert.equal(head.style.opacity, '0', '离开后隐藏')
+    await click(f.querySelector('[aria-label=settings]'))
+    assert.equal(head.style.opacity, '1', '配置打开期间保持可见')
+  } finally { await p.unmount() }
 })
