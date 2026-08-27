@@ -89,7 +89,7 @@ export function sparkPaths(
 
 ### 采集时机与守卫
 
-- 由 `useDashboardView`（OverlayRoot 共享钩子）在每个渲染周期后的常驻 effect 中推入；用 ref 记录上次推入时刻，间隔小于 `min(refreshMs, 1000)` 时跳过——保证有效分辨率下限 = refreshMs，且不受无关重渲染干扰。
+- 由 `useDashboardView` 在渲染体内、节拍到点（beatDue）时同步采样；严格按 refreshMs 节流，节拍外的快照噪声渲染与视图未就绪的首拍均不采样。
 - 总开关关闭时停止渲染与采样；仅关闭悬浮窗（×）时组件仍常驻挂载、按 refreshMs 继续采样，重开窗口即见连续历史（对首版措辞的实现期修正，行为更有利且不改配置面）。
 - `sessions` 服务缺失时无值可采，缓冲保持空，趋势自然不渲染。
 
