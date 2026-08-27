@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
+import type { ClientServices } from './services.ts'
 import {
   Divider,
   GridColumnsRow,
   REFRESH_CHOICES,
+  SectionCaption,
   SelectRow,
   SliderRow,
   SortableVisibleList,
@@ -10,13 +12,12 @@ import {
 } from './fields.tsx'
 
 export interface SettingsPageProps {
-  services: ClientServices_Short
+  services: ClientServices
 }
-type ClientServices_Short = import('./services.ts').ClientServices
 
-/** 内置「设置」对话框中的 mini-dashboard 页面；与浮层写同一命名空间。 */
+/** 内置「设置」对话框中的 mini dashboard 页面；与浮层写同一命名空间。 */
 export function SettingsPage({ services }: SettingsPageProps): React.ReactElement {
-  // 关键：订阅配置/写入事件驱动重渲染，否则页面挂载后永远停留在首帧快照（表现为“不可配置”）
+  // 订阅配置与写失败事件，保证页面实时反映（否则停留在首帧快照表现为“不可配置”）
   const [, bump] = useState(0)
   useEffect(() => services.subscribeConfig(() => bump((x) => x + 1)), [services])
   useEffect(() => services.subscribeWriteErrors(() => bump((x) => x + 1)), [services])
@@ -25,16 +26,15 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
   const writable = services.configWritable
 
   return (
-    <div
-      className="dsh-mdb-settings"
-      style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 420 }}
-    >
+    <div className="dsh-mdb-settings" style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 420 }}>
+      <SectionCaption text={services.t('secBase')} />
       <ToggleRow
         label={services.t('master')}
         checked={cfg.enabled}
         writable={writable}
         onChange={(v) => services.setConfig('enabled', v)}
       />
+      <SectionCaption text={services.t('secBehavior')} />
       <SelectRow
         label={services.t('layout')}
         value={cfg.layout}
@@ -69,6 +69,9 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         writable={writable}
         onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
       />
+      <GridColumnsRow cfg={cfg} services={services} />
+      <Divider />
+      <SectionCaption text={services.t('secLook')} />
       <ToggleRow
         label={services.t('snapToEdge')}
         checked={cfg.snapToEdge}
@@ -85,7 +88,6 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         writable={writable && cfg.snapToEdge}
         onChange={(v) => services.setConfig('snapThreshold', v)}
       />
-      <GridColumnsRow cfg={cfg} services={services} />
       <SliderRow
         label={services.t('bgTransparency')}
         value={cfg.bgTransparency}
@@ -103,6 +105,7 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         onChange={(v) => services.setConfig('fgTransparency', v)}
       />
       <Divider />
+      <SectionCaption text={services.t('secShow')} />
       <SortableVisibleList cfg={cfg} services={services} />
       {!writable ? (
         <div style={{ opacity: 0.7, fontSize: 11 }}>{services.t('configUnavailable')}</div>

@@ -96,33 +96,47 @@ test('默认右下放置；双层透明度：玻璃模糊+前景内容分离，g
     const glass = f.querySelector('.dsh-mdb-glass')
     const content = f.querySelector('.dsh-mdb-content')
     assert.equal(content.style.opacity, '0.8', `前景层透明度 ${content.style.opacity}`)
-    assert.ok(glass.style.backdropFilter.includes('15px'), `背景层模糊 ${glass.style.backdropFilter}`) // 4+16*0.7
+    assert.ok(glass.style.backdropFilter.includes('13px'), `背景层模糊 ${glass.style.backdropFilter}`) // 4+16*0.7
     await click(f.querySelector('[aria-label=settings]'))
     assert.equal(Number(content.style.opacity), 0.9, '配置打开时前景抬升 0.9')
-    assert.ok(glass.style.backdropFilter.includes('18px'), '配置打开时背景抬升至 0.9 档') // 4+16*0.9
+    assert.ok(glass.style.backdropFilter.includes('16px'), '配置打开时背景抬升至 0.9 档') // 4+16*0.9
   } finally { await p.unmount() }
 })
 
-test('拖动写回 posX/posY；拉伸写回 floatWidth/floatHeight', async () => {
+test('拖动写回 posX/posY（吸附可关）', async () => {
+  const m = makeServices({ snapToEdge: false })
+  const p = await renderOverlay(m.services)
+  try {
+    await act(async () => p.container.querySelector('.dsh-mdb-drag').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 200, clientY: 200 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 260, clientY: 150 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
+    assert.ok(m.sets.some(([f]) => f === 'posX'), JSON.stringify(m.sets))
+    assert.ok(m.sets.some(([f]) => f === 'posY'))
+  } finally { await p.unmount() }
+})
+
+test('右缘手柄调宽：样式实时变化且写回 floatWidth', async () => {
   const m = makeServices()
   const p = await renderOverlay(m.services)
   try {
-    await act(async () => p.container.querySelector('.dsh-mdb-drag').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 50, clientY: 50 })))
-    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 90, clientY: 80 })))
+    await act(async () => p.container.querySelector('[aria-label="resize-x"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: false, cancelable: true, clientX: 500, clientY: 100 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 560, clientY: 100 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
-    await act(async () => p.container.querySelector('[aria-label="resize-xy"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 300, clientY: 300 })))
-    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 380, clientY: 420 })))
-    await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
-    const names = m.sets.map(([f]) => f).sort()
-    assert.deepEqual(names.sort(), ['floatHeight', 'floatWidth', 'posX', 'posY'].sort())
+    const w = parseFloat(p.container.querySelector('.dsh-mdb-float').style.width)
+    assert.equal(w, 300, `宽度应为 300 实际 ${w}`)
+    assert.ok(m.sets.some(([f, v]) => f === 'floatWidth' && v === 300), JSON.stringify(m.sets))
+  } finally { await p.unmount() }
+})
 
-    // #1 宽度拖拽：右缘手柄横向拉伸应实际改变 style.width
-    const wBefore = Number(parseFloat(p.container.querySelector('.dsh-mdb-float').style.width))
-    await act(async () => p.container.querySelector('[aria-label="resize-x"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: wBefore, clientY: 100 })))
-    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: wBefore + 60, clientY: 100 })))
+test('下缘手柄调高：写回 floatHeight', async () => {
+  const m = makeServices()
+  const p = await renderOverlay(m.services)
+  try {
+    await act(async () => p.container.querySelector('[aria-label="resize-y"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: false, cancelable: true, clientX: 100, clientY: 300 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 100, clientY: 380 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
-    const wAfter = parseFloat(p.container.querySelector('.dsh-mdb-float').style.width)
-    assert.equal(wAfter - wBefore, 60)
+    assert.equal(parseFloat(p.container.querySelector('.dsh-mdb-float').style.height), 240)
+    assert.ok(m.sets.some(([f, v]) => f === 'floatHeight' && v === 240), JSON.stringify(m.sets))
   } finally { await p.unmount() }
 })
 

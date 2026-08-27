@@ -4,6 +4,7 @@ import {
   Divider,
   GridColumnsRow,
   REFRESH_CHOICES,
+  SectionCaption,
   SelectRow,
   SliderRow,
   SortableVisibleList,
@@ -54,12 +55,14 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         }}
         onClick={(e) => e.stopPropagation()}
       >
+        <SectionCaption text={services.t('secBase')} />
         <ToggleRow
           label={services.t('master')}
           checked={cfg.enabled}
           writable={writable}
           onChange={(v) => services.setConfig('enabled', v)}
         />
+        <SectionCaption text={services.t('secBehavior')} />
         <SelectRow
           label={services.t('layout')}
           value={cfg.layout}
@@ -128,6 +131,7 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           onChange={(v) => services.setConfig('fgTransparency', v)}
         />
         <Divider />
+        <SectionCaption text={services.t('secShow')} />
         <SortableVisibleList cfg={cfg} services={services} />
         {!writable ? (
           <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>

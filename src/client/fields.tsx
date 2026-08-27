@@ -4,7 +4,7 @@ import type { ClientServices } from './services.ts'
 
 export const REFRESH_CHOICES: MiniDashboardConfig['refreshMs'][] = [1000, 2000, 5000, 10000, 30000]
 
-export const rowStyle: React.CSSProperties = {
+const rowStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
@@ -13,13 +13,33 @@ export const rowStyle: React.CSSProperties = {
 }
 const OPTION_STYLE: React.CSSProperties = { background: 'Canvas', color: 'CanvasText' }
 
-export const selectStyle: React.CSSProperties = {
+const selectStyle: React.CSSProperties = {
   background: 'Canvas',
   color: 'CanvasText',
   border: '1px solid color-mix(in srgb, currentColor 25%, transparent)',
   borderRadius: 4,
   fontSize: 11,
   padding: '1px 4px',
+}
+
+export function SectionCaption({ text }: { text: string }): React.ReactElement {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, opacity: 0.55 }}>
+      <span>{text}</span>
+      <span style={{ flex: 1, borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }} />
+    </div>
+  )
+}
+
+export function Divider(): React.ReactElement {
+  return (
+    <div style={{ borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)', margin: '2px 0' }} />
+  )
+}
+
+export interface FieldProps {
+  cfg: MiniDashboardConfig
+  services: ClientServices
 }
 
 export function SelectRow(props: {
@@ -67,131 +87,7 @@ export function ToggleRow(props: {
   )
 }
 
-export interface FieldProps {
-  cfg: MiniDashboardConfig
-  services: ClientServices
-}
-
-const VIS_KEYS: Array<[keyof MiniDashboardConfig, MetricId]> = [
-  ['activeVisible', 'active'],
-  ['todaySessionsVisible', 'todaySessions'],
-  ['speedInVisible', 'speedIn'],
-  ['speedOutVisible', 'speedOut'],
-  ['todayInVisible', 'todayIn'],
-  ['todayOutVisible', 'todayOut'],
-  ['todayCacheReadVisible', 'cacheRead'],
-  ['todayCacheWriteVisible', 'cacheWrite'],
-]
-const LABEL_BY_ID: Record<string, string> = {
-  active: 'active',
-  todaySessions: 'todaySessions',
-  speedIn: 'speedIn',
-  speedOut: 'speedOut',
-  todayIn: 'todayIn',
-  todayOut: 'todayOut',
-  cache: 'cache',
-}
-
-/**
- * 可显示项列表：每行前有「≡」三横拖拽手柄，可上下拖动调整顺序；
- * 顺序整组写回 metricOrder，勾选即时写回对应可见字段。
- */
-export function SortableVisibleList({ cfg, services }: FieldProps): React.ReactElement {
-  const rawOrder = cfg.metricOrder?.length ? cfg.metricOrder : METRIC_BASE_ORDER
-  const KNOWN = new Set<string>(METRIC_BASE_ORDER as readonly string[])
-  const order = rawOrder
-    .filter((id) => KNOWN.has(id))
-    .filter((id, i, arr) => arr.indexOf(id) === i)
-  const [dragId, setDragId] = React.useState<MetricId | null>(null)
-  const [overId, setOverId] = React.useState<MetricId | null>(null)
-
-  const commitReorder = (from: MetricId, to: MetricId): void => {
-    if (from === to) return
-    const next = [...order]
-    const fromIdx = next.indexOf(from)
-    const toIdx = next.indexOf(to)
-    if (fromIdx < 0 || toIdx < 0) return
-    next.splice(fromIdx, 1)
-    next.splice(toIdx, 0, from)
-    services.setConfig('metricOrder', next)
-  }
-
-  const rowSt = (id: string): React.CSSProperties => ({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 11,
-    padding: '1px 2px',
-    borderRadius: 4,
-    opacity: dragId === id ? 0.35 : 1,
-    background: overId === id && dragId !== null && dragId !== id ? 'color-mix(in srgb, currentColor 10%, transparent)' : 'transparent',
-  })
-  const gripSt: React.CSSProperties = {
-    cursor: services.configWritable ? 'grab' : 'default',
-    opacity: 0.5,
-    fontSize: 12,
-    lineHeight: 1,
-    letterSpacing: -1,
-    userSelect: 'none',
-  }
-
-  return (
-    <>
-      {order.map((id) => {
-        const flagKey = VIS_KEYS.find(([k, labelKey]) => labelKey === id)?.[0] ?? 'activeVisible'
-        return (
-          <div
-            key={id}
-            draggable={services.configWritable}
-            onDragStart={(e) => {
-              setDragId(id)
-              e.dataTransfer.effectAllowed = 'move'
-              try { e.dataTransfer.setData('text/plain', id) } catch {}
-            }}
-            onDragOver={(e) => {
-              e.preventDefault()
-              e.dataTransfer.dropEffect = 'move'
-              setOverId(id)
-            }}
-            onDrop={(e) => {
-              e.preventDefault()
-              commitReorder(dragId ?? id, id)
-              setDragId(null); setOverId(null)
-            }}
-            onDragEnd={() => { setDragId(null); setOverId(null) }}
-            style={rowSt(id)}
-          >
-            <span style={gripSt} title="drag">≡</span>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={Boolean(cfg[flagKey])}
-                disabled={!services.configWritable}
-                onChange={(e2) => services.setConfig(flagKey as string, e2.target.checked)}
-              />
-              <span>{services.t(LABEL_BY_ID[id])}</span>
-            </label>
-          </div>
-        )
-      })}
-    </>
-  )
-}
-
-/** 网格每行列数。 */
-export function GridColumnsRow({ cfg, services }: FieldProps): React.ReactElement {
-  return (
-    <SelectRow
-      label={services.t('gridColumns')}
-      value={String(cfg.gridColumns)}
-      disabled={!services.configWritable}
-      onChange={(v) => services.setConfig('gridColumns', Number(v))}
-      options={[1, 2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
-    />
-  )
-}
-
-/** 数值滑杆行（含当前值文本）。 */
+/** 数值滑杆行。 */
 export function SliderRow(props: {
   label: string
   value: number
@@ -204,7 +100,7 @@ export function SliderRow(props: {
 }): React.ReactElement {
   return (
     <label style={rowStyle}>
-      <span>{props.label}</span>
+      <span style={{ whiteSpace: 'nowrap' }}>{props.label}</span>
       <input
         type="range"
         min={props.min}
@@ -223,8 +119,133 @@ export function SliderRow(props: {
   )
 }
 
-export function Divider(): React.ReactElement {
+/** 网格每行列数。 */
+export function GridColumnsRow({ cfg, services }: FieldProps): React.ReactElement {
   return (
-    <div style={{ borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)', margin: '2px 0' }} />
+    <SelectRow
+      label={services.t('gridColumns')}
+      value={String(cfg.gridColumns)}
+      disabled={!services.configWritable}
+      onChange={(v) => services.setConfig('gridColumns', Number(v))}
+      options={[1, 2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
+    />
+  )
+}
+
+const VIS_FLAG: Record<MetricId, keyof MiniDashboardConfig> = {
+  active: 'activeVisible',
+  todaySessions: 'todaySessionsVisible',
+  speedIn: 'speedInVisible',
+  speedOut: 'speedOutVisible',
+  todayIn: 'todayInVisible',
+  todayOut: 'todayOutVisible',
+  cacheRead: 'todayCacheReadVisible',
+  cacheWrite: 'todayCacheWriteVisible',
+}
+
+/**
+ * 可显示项：勾选显隐 + 「≡」手柄拖拽排序。
+ * 拖拽过程即时预览新顺序（draft first），松手才整组写回 metricOrder。
+ */
+export function SortableVisibleList({ cfg, services }: FieldProps): FieldProps['cfg'] extends never ? never : React.ReactElement {
+  const KNOWN = new Set<string>(METRIC_BASE_ORDER as readonly string[])
+  const committed = (cfg.metricOrder?.length ? cfg.metricOrder : [...METRIC_BASE_ORDER]).filter(
+    (id) => KNOWN.has(id as string),
+  ) as MetricId[]
+  // 补齐缺失项并去重，保证八项齐全有序
+  const order: MetricId[] = [...committed]
+  for (const id of METRIC_BASE_ORDER) {
+    if (!order.includes(id)) order.push(id)
+  }
+
+  const [dragId, setDragId] = React.useState<MetricId | null>(null)
+  const [overId, setOverId] = React.useState<MetricId | null>(null)
+  const [draft, setDraft] = React.useState<MetricId[] | null>(null)
+
+  const shown = draft ?? order
+
+  const previewReorder = (target: MetricId): void => {
+    const from = dragId
+    if (from === null || from === target || !shown.includes(from)) return
+    const next = [...shown]
+    const fromIdx = next.indexOf(from)
+    next.splice(fromIdx, 1)
+    next.splice(next.indexOf(target), 0, from)
+    setDraft(next)
+  }
+
+  const finish = (): void => {
+    if (dragId !== null && draft !== null && draft.join('|') !== order.join('|')) {
+      services.setConfig('metricOrder', draft)
+    }
+    setDragId(null)
+    setDraft(null)
+    setOverId(null)
+  }
+
+  const wrapSt = (id: MetricId): React.CSSProperties => ({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 11,
+    padding: '1px 2px',
+    borderRadius: 4,
+    opacity: dragId === id ? 0.35 : 1,
+    background:
+      dragId !== null && overId === id && dragId !== id
+        ? 'color-mix(in srgb, currentColor 10%, transparent)'
+        : 'transparent',
+    transition: 'background .12s ease',
+  })
+  const gripSt: React.CSSProperties = {
+    cursor: services.configWritable ? 'grab' : 'default',
+    opacity: 0.45,
+    fontSize: 12,
+    lineHeight: 1,
+    letterSpacing: -1,
+    userSelect: 'none',
+  }
+
+  return (
+    <>
+      {shown.map((id) => {
+        const flagKey = VIS_FLAG[id]
+        return (
+          <div
+            key={id}
+            draggable={services.configWritable}
+            onDragStart={(e) => {
+              setDragId(id)
+              setDraft([...shown])
+              e.dataTransfer.effectAllowed = 'move'
+              try { e.dataTransfer.setData('text/plain', id) } catch {}
+            }}
+            onDragOver={(e) => {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              setOverId(id)
+              previewReorder(id)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              finish()
+            }}
+            onDragEnd={finish}
+            style={wrapSt(id)}
+          >
+            <span style={gripSt} title="drag">≡</span>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(cfg[flagKey])}
+                disabled={!services.configWritable}
+                onChange={(e2) => services.setConfig(flagKey as string, e2.target.checked)}
+              />
+              <span>{services.t(id)}</span>
+            </label>
+          </div>
+        )
+      })}
+    </>
   )
 }
