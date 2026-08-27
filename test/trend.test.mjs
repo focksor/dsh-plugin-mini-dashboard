@@ -80,22 +80,28 @@ const coords = (line) => {
   return out
 }
 
-test('sparkPaths 零锚定：非负窗口 0 在底边、峰值带顶部余量', () => {
+test('sparkPaths 变化序列铺满 min/max 带：lo→底 88、hi→顶 12', () => {
   const now = 1_800_000_000_000
   const p = sparkPaths([
     { t: now - 60_000, v: 0 },
     { t: now - 30_000, v: 5 },
     { t: now, v: 10 },
   ], 120_000, now)
-  assert.match(p.line, /^M[\d.]+ [\d.]+/)
-  assert.match(p.area, / Z$/)
   const ys = coords(p.line).map((c) => c.y)
-  assert.equal(ys.length, 3)
-  assert.ok(ys[0] >= 96, `0 应贴底 ${ys[0]}`)
-  assert.ok(Math.abs(ys[ys.length - 1] - 12) < 0.5, `峰值应在 12 上余量 ${ys.at(-1)}`)
+  assert.ok(Math.abs(ys[0] - 88) < 0.5, `lo 应在 88 ${ys[0]}`)
+  assert.ok(Math.abs(ys[1] - 50) < 0.5, `中值应在 50 ${ys[1]}`)
+  assert.ok(Math.abs(ys[2] - 12) < 0.5, `hi 应在 12 ${ys.at(-1)}`)
 })
 
-test('sparkPaths：X 绝对时间锚定、零值持平贴底、<2 点空串', () => {
+test('sparkPaths 持平序列贴底（不分正负），不再画悬空中线', () => {
+  const now = 1_800_000_000_000
+  for (const v of [0, 7, -5]) {
+    const p = sparkPaths([{ t: now - 50_000, v }, { t: now, v }], 100_000, now)
+    for (const c of coords(p.line)) assert.ok(c.y >= 96, `持平应贴底 ${JSON.stringify(c)}`)
+  }
+})
+
+test('sparkPaths：X 绝对时间锚定与结构守卫、<2 点空串', () => {
   const range = 100_000
   const now = 1_800_000_000_000
   const rising = sparkPaths([
@@ -111,11 +117,6 @@ test('sparkPaths：X 绝对时间锚定、零值持平贴底、<2 点空串', ()
     `低值应在下 y0=${pairs[0].y} y1=${pairs[pairs.length - 1].y}`)
   // 年轻缓冲：曲线贴右（首点 x > 50）
   assert.ok(pairs[0].x > 50)
-  // 零锚定语义：非负持平不再画悬空中线，而是贴条带底边
-  const flatZero = sparkPaths([{ t: now - 50_000, v: 0 }, { t: now, v: 0 }], range, now)
-  const fy = coords(flatZero.line).map((c) => c.y)
-  assert.ok(fy.length === 2 && fy.every((y) => y >= 96 && y <= 98.5),
-    `非负持平应贴底而非悬空中线 ${fy}`)
   assert.deepEqual(sparkPaths([{ t: now, v: 1 }], range, now), { line: '', area: '' })
 })
 
@@ -123,8 +124,4 @@ test('sparkPaths 含负值退回 min/max 双侧余量归一化', () => {
   const p = sparkPaths([{ t: 0, v: -10 }, { t: 1, v: 10 }], 100, 1)
   const ys = coords(p.line).map((c) => c.y)
   assert.ok(Math.abs(ys[0] - 88) < 0.5 && Math.abs(ys[1] - 12) < 0.5, JSON.stringify(ys))
-  // 兜底分支：含负值的持平序列仍是水平中线
-  const flatNeg = sparkPaths([{ t: 0, v: -5 }, { t: 1, v: -5 }], 100, 1)
-  const fys = coords(flatNeg.line).map((c) => c.y)
-  assert.ok(fys.every((y) => Math.abs(y - 50) < 0.01), JSON.stringify(fys))
 })
