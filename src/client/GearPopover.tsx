@@ -4,6 +4,7 @@ import {
   CollapsedToggles,
   Divider,
   ExpandedVisibleToggles,
+  GridColumnsRow,
   REFRESH_CHOICES,
   SelectRow,
   ToggleRow,
@@ -31,7 +32,7 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         style={{
           position: 'absolute',
           right: 0,
-          bottom: 'calc(100% + 6px)',
+          top: 'calc(100% + 8px)',
           zIndex: 11,
           display: 'flex',
           flexDirection: 'column',
@@ -96,6 +97,7 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           writable={writable}
           onChange={(v) => services.setConfig('cacheSplit', v)}
         />
+        <GridColumnsRow cfg={cfg} services={services} />
         <ExpandedVisibleToggles cfg={cfg} services={services} />
         <Divider />
         <CollapsedToggles cfg={cfg} services={services} />

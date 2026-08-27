@@ -11,9 +11,11 @@ export const rowStyle: React.CSSProperties = {
   gap: 8,
   fontSize: 11,
 }
+const OPTION_STYLE: React.CSSProperties = { background: 'Canvas', color: 'CanvasText' }
+
 export const selectStyle: React.CSSProperties = {
-  background: 'transparent',
-  color: 'inherit',
+  background: 'Canvas',
+  color: 'CanvasText',
   border: '1px solid color-mix(in srgb, currentColor 25%, transparent)',
   borderRadius: 4,
   fontSize: 11,
@@ -37,7 +39,7 @@ export function SelectRow(props: {
         style={selectStyle}
       >
         {props.options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
+          <option key={opt.value} value={opt.value} style={OPTION_STYLE}>
             {opt.label}
           </option>
         ))}
@@ -88,6 +90,19 @@ const COLLAPSED_VISIBLE_KEYS: Array<[keyof MiniDashboardConfig, string]> = [
   ['collapsedTodayOutVisible', 'todayOut'],
   ['collapsedCacheVisible', 'cache'],
 ]
+
+/** 每行显示数（网格布局）。 */
+export function GridColumnsRow({ cfg, services }: FieldProps): React.ReactElement {
+  return (
+    <SelectRow
+      label={services.t('gridColumns')}
+      value={String(cfg.gridColumns)}
+      disabled={!services.configWritable}
+      onChange={(v) => services.setConfig('gridColumns', Number(v))}
+      options={[1, 2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
+    />
+  )
+}
 
 /** 展开态七项显隐。 */
 export function ExpandedVisibleToggles({ cfg, services }: FieldProps): React.ReactElement {

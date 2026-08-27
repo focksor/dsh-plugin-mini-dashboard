@@ -116,12 +116,6 @@ test('缺 sessions 服务时面板仍注册（sessions 为 undefined）', () => 
   assert.equal(findReg(ctx, 'sidebar.footer.action').component({ wide: true }).props.services.sessions, undefined)
 })
 
-test('注入页脚换行样式（含 flex-wrap 规则）', () => {
-  const ctx = makeCtx()
-  mod.apply(ctx)
-  assert.ok(ctx._insertedCss.some((css) => css.includes('.footerActions{flex-wrap:wrap')), String(ctx._insertedCss))
-})
-
 test('缺 slots 服务时不注册', () => {
   const ctx = makeCtx({ hasSlots: false })
   assert.doesNotThrow(() => mod.apply(ctx))

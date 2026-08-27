@@ -100,7 +100,7 @@ export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement
 export function GridLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t, false)
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cfg.gridColumns}, minmax(0, 1fr))`, gap: 4 }}>
       {cells.map((cell) => (
         <div
           key={cell.key}

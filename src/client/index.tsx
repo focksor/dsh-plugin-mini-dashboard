@@ -2,7 +2,8 @@ import React from 'react'
 import { CONFIG_DEFAULTS, NS } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
-import { Panel } from './Panel.tsx'
+import { FooterEntry } from './FooterEntry.tsx'
+import { SettingsPage } from './SettingsPage.tsx'
 
 export const name = 'dsh-mini-dashboard'
 /** cordis timer 是硬依赖（刷新节拍 ctx.interval）。 */
@@ -36,7 +37,7 @@ const DICT = {
     compact: '单行',
     grid: '卡片',
     detail: '列表',
-    configHint: '所有配置都在面板右上角 ⚙ 浮层中',
+    configHint: '面板浮层与 设置 → 仪表盘 共享同一份配置',
     configUnavailable: '配置服务不可用，当前为只读默认值',
     master: '启用面板',
     navLabel: '仪表盘',
@@ -63,7 +64,7 @@ const DICT = {
     compact: 'Compact',
     grid: 'Grid',
     detail: 'List',
-    configHint: 'All options live in the panel gear popover',
+    configHint: 'Float panel and Settings → Dashboard share one config',
     configUnavailable: 'Settings unavailable; read-only defaults in effect',
     master: 'Enable panel',
     navLabel: 'Dashboard',
@@ -133,25 +134,6 @@ function resolveServices(ctx: CtxLike): ClientServices {
   }
 }
 
-/**
- * 页脚动作行（.footerActions）默认不换行的 flex；
- * 注入一条仅影响布局换行的规则，让仪表盘独占一行，其他入口按钮自动落到另一行。
- * 选择器依赖侧边栏壳的稳定类名；styles 服务缺失或插入失败时静默退化为挤行显示。
- */
-const FOOTER_WRAP_CSS = '.footerActions{flex-wrap:wrap !important;}'
-
-const STYLES_FACES = ['styles', 'style'] as const
-
-function insertFooterWrapCss(ctx: CtxLike): void {
-  for (const key of STYLES_FACES) {
-    const face = ctx.get(key) as { insert?: (css: string) => (() => void) | void } | undefined
-    if (face && typeof face.insert === 'function') {
-      ctx.effect(() => face.insert!(FOOTER_WRAP_CSS))
-      return
-    }
-  }
-}
-
 export function apply(ctx: CtxLike): void {
   const slots = ctx.get('slots') as
     | {
@@ -162,16 +144,23 @@ export function apply(ctx: CtxLike): void {
   if (slots === undefined || typeof slots.inject !== 'function') return
 
   const services = resolveServices(ctx)
-  insertFooterWrapCss(ctx)
 
   slots.inject('sidebar.footer.action', () => {
     slots.register(
       { name: 'sidebar.footer.action', id: 'mini-dashboard', order: 10 },
       (props: unknown) =>
-        React.createElement(Panel, {
+        React.createElement(FooterEntry, {
           wide: (props as { wide?: boolean } | null)?.wide === true,
           services,
         }),
+    )
+  })
+
+  // 内置「设置」对话框的 mini-dashboard 页面（与浮层共享同一命名空间）
+  slots.inject('settings.section', () => {
+    slots.register(
+      { name: 'settings.section', id: 'mini-dashboard', order: 60, label: services.t('navLabel') },
+      () => React.createElement(SettingsPage, { services }),
     )
   })
 }

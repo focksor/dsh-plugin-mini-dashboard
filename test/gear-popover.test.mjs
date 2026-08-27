@@ -50,7 +50,7 @@ test('浮层渲染布局/刷新/速度范围控件与 7 个显隐开关', async 
   const { services } = makeServices()
   const p = await renderPopover(services)
   try {
-    assert.equal(p.container.querySelectorAll('select').length, 3)
+    assert.equal(p.container.querySelectorAll('select').length, 4)
     assert.equal(p.container.querySelectorAll('input[type=checkbox]').length, 18) // 主开关+子会话+缓存拆分+7显隐+折叠主开关+7折叠显隐
     assert.ok(p.container.textContent.includes('#layout'))
   } finally { await p.unmount() }

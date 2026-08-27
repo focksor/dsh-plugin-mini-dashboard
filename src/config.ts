@@ -27,6 +27,11 @@ export interface MiniDashboardConfig {
   collapsedTodayInVisible: boolean
   collapsedTodayOutVisible: boolean
   collapsedCacheVisible: boolean
+  /** 网格布局每行列数 */
+  gridColumns: 1 | 2 | 3 | 4
+  /** 悬浮窗位置；-1 表示自动放置（右下） */
+  posX: number
+  posY: number
 }
 
 export const CONFIG_DEFAULTS: MiniDashboardConfig = {
@@ -51,6 +56,9 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   collapsedTodayInVisible: false,
   collapsedTodayOutVisible: false,
   collapsedCacheVisible: false,
+  gridColumns: 2,
+  posX: -1,
+  posY: -1,
 }
 
 export const Config = z.object({
@@ -75,4 +83,7 @@ export const Config = z.object({
   collapsedTodayInVisible: z.boolean().default(false),
   collapsedTodayOutVisible: z.boolean().default(false),
   collapsedCacheVisible: z.boolean().default(false),
+  gridColumns: z.union([1, 2, 3, 4]).default(2),
+  posX: z.number().default(-1),
+  posY: z.number().default(-1),
 })
