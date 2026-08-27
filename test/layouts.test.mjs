@@ -99,3 +99,69 @@ test('未配置/缓冲不足两点时不渲染；Compact 恒为 0', async () => 
   assert.equal(compact.container.querySelectorAll('.dsh-mdb-trend').length, 0)
   await compact.unmount()
 })
+
+// ===== 高度比例填充（fillV）：与宽度 minmax 列的「铺满」语义对齐 =====
+
+const FILL_VIEW = { activeCount: 1, todayCount: 2, todayIn: 0, todayOut: 0, todayCacheRead: 0, todayCacheWrite: 0, speedIn: 12, speedOut: 5 }
+
+test('Grid fillV：根高度 100% 且行模板按 ceil(格数/列数) 1fr 均分；缺省零影响', async () => {
+  const p = await renderComp(React.createElement(GridLayout, { view: FILL_VIEW, cfg: { ...CONFIG_DEFAULTS }, t, fillV: true }))
+  try {
+    const root = p.container.firstElementChild
+    assert.equal(root.style.height, '100%')
+    assert.equal(root.style.gridTemplateRows, 'repeat(4, minmax(min-content, 1fr))', '默认 8 格 / 2 列 → 4 行均分')
+  } finally { await p.unmount() }
+
+  // 非整除：只显示 5 个指标 → ceil(5/2)=3 行
+  const partialCfg = { ...CONFIG_DEFAULTS, todayInVisible: false, todayOutVisible: false, cacheReadVisible: false }
+  const q = await renderComp(React.createElement(GridLayout, { view: FILL_VIEW, cfg: partialCfg, t, fillV: true }))
+  try {
+    assert.equal(q.container.firstElementChild.style.gridTemplateRows, 'repeat(3, minmax(min-content, 1fr))')
+  } finally { await q.unmount() }
+
+  // 缺省（floatHeight=-1 的 auto 内容模式）：不得出现任何填充键
+  const auto = await renderComp(React.createElement(GridLayout, { view: FILL_VIEW, cfg: { ...CONFIG_DEFAULTS }, t }))
+  try {
+    const root = auto.container.firstElementChild
+    assert.equal(root.style.height, '', 'auto 模式不设置显式高度')
+    assert.equal(root.style.gridTemplateRows, '', 'auto 模式无行模板')
+  } finally { await auto.unmount() }
+})
+
+test('Detail fillV：根 100% 且每行块 flex 均分富余空间；缺省零影响', async () => {
+  const cfg = { ...CONFIG_DEFAULTS, layout: 'detail' }
+  const p = await renderComp(React.createElement(DetailLayout, { view: FILL_VIEW, cfg, t, fillV: true }))
+  try {
+    const root = p.container.firstElementChild
+    assert.equal(root.style.height, '100%')
+    const blocks = [...root.children]
+    assert.ok(blocks.length >= 8)
+    for (const b of blocks) assert.equal(b.style.flex, '1 0 auto', '每行 grow 均分 / shrink 0 保内容下限')
+  } finally { await p.unmount() }
+
+  const auto = await renderComp(React.createElement(DetailLayout, { view: FILL_VIEW, cfg, t }))
+  try {
+    const root = auto.container.firstElementChild
+    assert.equal(root.style.height, '')
+    for (const b of root.children) assert.equal(b.style.flex, '', '缺省不改行块弹性')
+  } finally { await auto.unmount() }
+})
+
+test('Compact fillV：单行垂直居中；缺省零影响', async () => {
+  const cfg = { ...CONFIG_DEFAULTS, layout: 'compact' }
+  const p = await renderComp(React.createElement(CompactLayout, { view: FILL_VIEW, cfg, t, fillV: true }))
+  try {
+    const root = p.container.firstElementChild
+    assert.equal(root.style.display, 'flex')
+    assert.equal(root.style.alignItems, 'center')
+    assert.equal(root.style.height, '100%')
+  } finally { await p.unmount() }
+
+  const auto = await renderComp(React.createElement(CompactLayout, { view: FILL_VIEW, cfg, t }))
+  try {
+    const root = auto.container.firstElementChild
+    assert.equal(root.style.display, '')
+    assert.equal(root.style.alignItems, '')
+    assert.equal(root.style.height, '')
+  } finally { await auto.unmount() }
+})

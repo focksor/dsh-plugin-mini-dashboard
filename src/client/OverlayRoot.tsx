@@ -169,7 +169,7 @@ export function useDashboardView(services: ClientServices): {
   return { view, cfgSafe, trends: bufRef.current! }
 }
 
-function layoutBody(view: DashView, cfg: MiniDashboardConfig, services: ClientServices, buf?: TrendBuffer): React.ReactElement {
+function layoutBody(view: DashView, cfg: MiniDashboardConfig, services: ClientServices, buf?: TrendBuffer, fillV?: boolean): React.ReactElement {
   const t = services.t
   if (cfg.layout === 'compact') return <CompactLayout view={view} cfg={cfg} t={t} />
   if (cfg.layout === 'detail') return <DetailLayout view={view} cfg={cfg} t={t} buf={buf} />
@@ -511,7 +511,9 @@ export function FloatWindow({
           opacity: contentOpacity,
         }}
       >
-        <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>{layoutBody(view, cfgSafe, services, trends)}</div>
+        {/* 高度比例填充契约：floatHeight 有确定值（size.h!==null）时指标显示器按
+            行均分可用高度铺满整窗（与宽度的 minmax 列语义对齐）；auto(-1) 保持纯内容高。 */}
+        <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>{layoutBody(view, cfgSafe, services, trends, size.h !== null)}</div>
       </div>
       {/* 独立标题徽标：拖动移动、⚙ 配置、× 关闭；hover 浮现不占高度 */}
       <div

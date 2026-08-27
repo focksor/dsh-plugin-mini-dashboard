@@ -11,6 +11,9 @@ export interface LayoutProps {
   t: (key: string) => string
   /** 趋势序列缓冲；compact 布局不消费。跨 bundle 按结构使用，禁止 instanceof。 */
   buf?: TrendBuffer
+  /** 高度比例填充：floatHeight 有确定值时指标显示器按行/项均分可用高度（与宽度
+   * minmax 列的铺满语义对齐）；缺省（floatHeight=-1 的 auto 内容模式）不产生任何样式差异。 */
+  fillV?: boolean
 }
 
 const labelStyle: React.CSSProperties = {
@@ -153,20 +156,38 @@ export function TrendSpark({ cfg, buf, metricKey, area, style }: {
 }
 
 /** 紧凑单行。 */
-export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
+export function CompactLayout({ view, cfg, t, fillV }: LayoutProps): React.ReactElement {
   const parts = metricCells(view, cfg, t).map((c) => `${c.label} ${c.value}`)
   return (
-    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+    <div style={{
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+      minWidth: 0,
+      // 单行文本没有可等分的「行」：比例填充退化为在内容区垂直居中，避免文字孤悬顶部。
+      ...(fillV ? { display: 'flex', alignItems: 'center', height: '100%' } : {}),
+    }}>
       {parts.join(' · ')}
     </div>
   )
 }
 
-/** 网格卡片：列数可配置，格子按 metricOrder 排列；第一行为横向 flex「数值 + 右对齐定宽趋势条带」，标签保持第二行（用户二次修正：条带不再独占一行）。 */
-export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
+/** 网格卡片：列数可配置，格子按 metricOrder 排列；第一行为横向 flex「数值 + 右对齐定宽趋势条带」，标签保持第二行（用户二次修正：条带不再独占一行）。
+ * 高度比例填充：显式行模板按 ceil(格数/列数) 行 1fr 均分富余高度；行下限取 min-content，
+ * 过矮窗口回退为外层滚动（与宽度方向 minmax(0,1fr) 的差别是有滚动契约兜底）。 */
+export function GridLayout({ view, cfg, t, buf, fillV }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cfg.gridColumns}, minmax(0, 1fr))`, gap: 4 }}>
+    <div style={{
+      display: 'grid',
+      gridTemplateColumns: `repeat(${cfg.gridColumns}, minmax(0, 1fr))`,
+      gap: 4,
+      ...(fillV ? {
+        height: '100%',
+        minHeight: 0,
+        gridTemplateRows: `repeat(${Math.max(1, Math.ceil(cells.length / cfg.gridColumns))}, minmax(min-content, 1fr))`,
+      } : {}),
+    }}>
       {cells.map((cell) => (
         <div key={cell.key} style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, minWidth: 0 }}>
@@ -181,13 +202,14 @@ export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactEleme
   )
 }
 
-/** 详细列表：每指标一行「标签 …… 数值」，其后追加仅描边的独立趋势条带。 */
-export function DetailLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
+/** 详细列表：每指标一行「标签 …… 数值」，其后追加仅描边的独立趋势条带。
+ * 高度比例填充：每行块 grow 均分富余空间、shrink 0 保内容下限（过矮时整体溢出由外层滚动接管）。 */
+export function DetailLayout({ view, cfg, t, buf, fillV }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, ...(fillV ? { height: '100%', minHeight: 0 } : {}) }}>
       {cells.map((cell) => (
-        <div key={cell.key} style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+        <div key={cell.key} style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, ...(fillV ? { flex: '1 0 auto' } : {}) }}>
           <div style={rowStyle}>
             <span style={labelStyle}>{cell.label}</span>
             <span style={{ flex: 1, borderBottom: '1px dotted color-mix(in srgb, currentColor 25%, transparent)' }} />

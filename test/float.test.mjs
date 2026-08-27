@@ -184,6 +184,35 @@ test('下缘手柄调高：写回 floatHeight', async () => {
   } finally { await p.unmount() }
 })
 
+test('高度比例填充：floatHeight 有值时指标网格铺满；auto(-1) 与纯内容高度；拖高中实时生效', async () => {
+  // 有确定高度：GridLayout 根带比例行模板（8 指标 / 2 列 → 4 行）
+  const m = makeServices({ floatHeight: 240 })
+  const p = await renderOverlay(m.services)
+  try {
+    const gridRoot = () => p.container.querySelector('.dsh-mdb-content > div')?.firstElementChild
+    assert.equal(gridRoot().style.height, '100%')
+    assert.equal(gridRoot().style.gridTemplateRows, 'repeat(4, minmax(min-content, 1fr))')
+  } finally { await p.unmount() }
+
+  // auto 高度（默认 -1）：无任何填充键，行为与旧版逐字节一致
+  const m2 = makeServices()
+  const p2 = await renderOverlay(m2.services)
+  try {
+    const gridRoot = () => p2.container.querySelector('.dsh-mdb-content > div')?.firstElementChild
+    assert.equal(gridRoot().style.height, '')
+    assert.equal(gridRoot().style.gridTemplateRows, '')
+    // 从 auto 状态拉高（不松手）即进入比例填充 —— fillV 随 size.h 逐帧生效
+    await act(async () => {
+      const el = p2.container.querySelector('[aria-label="resize-y"]')
+      el.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 100, clientY: 300 }))
+    })
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 100, clientY: 380 })))
+    assert.notEqual(gridRoot().style.gridTemplateRows, '', '拖高中已按确定高度填充')
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
+    assert.equal(gridRoot().style.gridTemplateRows, 'repeat(4, minmax(min-content, 1fr))')
+  } finally { await p2.unmount() }
+})
+
 test('#8 指标按 metricOrder 排列渲染', async () => {
   const order = ['todayOut', 'active', 'cacheRead', 'cacheWrite', 'speedIn', 'speedOut', 'todayIn', 'todaySessions']
   const m = makeServices({ metricOrder: order })
