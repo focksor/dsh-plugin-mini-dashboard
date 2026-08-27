@@ -3,6 +3,7 @@ import { CONFIG_DEFAULTS, NS } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
 import { FooterEntry } from './FooterEntry.tsx'
+import { OverlayRoot } from './OverlayRoot.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
 
 export const name = 'dsh-mini-dashboard'
@@ -42,6 +43,7 @@ const DICT = {
     master: '启用面板',
     navLabel: '仪表盘',
     collapsedMaster: '折叠时显示（rail）',
+    opacity: '悬浮窗透明度',
     disabledHint: '面板已停用：勾选「启用面板」恢复',
     writeFailed: '写入失败',
   },
@@ -71,6 +73,7 @@ const DICT = {
     master: 'Enable panel',
     navLabel: 'Dashboard',
     collapsedMaster: 'Show on collapsed rail',
+    opacity: 'Float opacity',
     disabledHint: 'Panel disabled: tick Enable to restore',
     writeFailed: 'Write failed',
   },
@@ -179,6 +182,14 @@ export function apply(ctx: CtxLike): void {
           wide: (props as { wide?: boolean } | null)?.wide === true,
           services,
         }),
+    )
+  })
+
+  // 全局覆盖层：右缘启动 Tab + 可拖动悬浮仪表盘
+  slots.inject('shell.overlay', () => {
+    slots.register(
+      { name: 'shell.overlay', id: 'mini-dashboard' },
+      () => React.createElement(OverlayRoot, { services }),
     )
   })
 

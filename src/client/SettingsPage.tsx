@@ -5,6 +5,7 @@ import {
   Divider,
   ExpandedVisibleToggles,
   GridColumnsRow,
+  OpacityRow,
   REFRESH_CHOICES,
   SelectRow,
   ToggleRow,
@@ -73,6 +74,7 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         onChange={(v) => services.setConfig('cacheSplit', v)}
       />
       <GridColumnsRow cfg={cfg} services={services} />
+      <OpacityRow cfg={cfg} services={services} />
       <ExpandedVisibleToggles cfg={cfg} services={services} />
       <Divider />
       <CollapsedToggles cfg={cfg} services={services} />

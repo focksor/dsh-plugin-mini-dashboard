@@ -67,6 +67,12 @@ function findReg(ctx, name) {
   return ctx._registered.find((r) => r.name === name)
 }
 
+test('注册 shell.overlay 全局覆盖层', () => {
+  const ctx = makeCtx()
+  mod.apply(ctx)
+  assert.ok(findReg(ctx, 'shell.overlay'), 'overlay 已注册')
+})
+
 test('注册进 sidebar.footer.action 且 id/order 正确', () => {
   const ctx = makeCtx()
   mod.apply(ctx)

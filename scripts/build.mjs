@@ -50,6 +50,17 @@ await build({
   jsx: 'automatic',
   external: ['react', 'react/jsx-runtime', 'react-dom/client'],
 })
+// OverlayRoot 独立副本：Tab+悬浮窗冒烟
+await build({
+  entryPoints: ['src/client/OverlayRoot.tsx'],
+  outfile: '.testout/overlay-root.mjs',
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  jsx: 'automatic',
+  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+})
 // SettingsPage 独立副本
 await build({
   entryPoints: ['src/client/SettingsPage.tsx'],
