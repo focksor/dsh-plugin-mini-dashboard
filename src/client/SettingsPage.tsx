@@ -26,7 +26,7 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
   const writable = services.configWritable
 
   return (
-    <div className="dsh-mdb-settings" style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 420 }}>
+    <div className="dsh-mdb-settings" style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
       <SectionCaption text={services.t('secBase')} />
       <ToggleRow
         label={services.t('master')}
