@@ -103,14 +103,14 @@ export function sparkPaths(
 
 新组件 `TrendSpark({ buf, index, rangeMs, showArea })`：
 
-- 渲染为专用条带 `div.dsh-mdb-trend`：高度 16px 的相对定位块级元素，追加在指标内容流之后（不在文字下层）；内部 SVG 在条带内 `absolute inset:0`、`preserveAspectRatio="none"`、viewBox `0 0 100 100`；`pointerEvents:none`。序列不足整体返回 null，条带零占位、不占空间。
+- 渲染为专用条带 `div.dsh-mdb-trend`：高度 16px 的相对定位块级元素，走常规文档流（不在文字下层）；Grid 卡片内由调用方经可选 `style` 覆盖几何为与数值同行、固定宽度右对齐的芯片形态，Detail 内仍追加在行内容之后。内部 SVG 在条带内 `absolute inset:0`、`preserveAspectRatio="none"`、viewBox `0 0 100 100`；`pointerEvents:none`。序列不足整体返回 null，条带零占位、不占空间。
 - `<path>` 用 `sparkPaths` 产出的单位空间路径，`vector-effect="non-scaling-stroke"` 保证非均匀缩放下描边宽度不变形；描边色 `color-mix(in srgb, currentColor 45%, transparent)`。
 - `showArea=true`（Grid 卡片）附带 12%→透明渐变填充（渐变 id 用 React `useId` 保证实例唯一）；Detail 行仅描边。
 - 序列不足 2 点时不渲染任何节点。
 
 接入点：
 
-- `GridLayout` 卡片格内容流自上而下为 数值 → 标签 → 趋势条带；`DetailLayout` 每行两段式：先「标签 …… 数值」行内容，随后追加趋势条带。
+- `GridLayout` 卡片格第一行为横向 flex 的「数值 + 右对齐定宽趋势条带（`TREND_CHIP_W_PX = 56`）」同行结构，标签保持第二行（执行期二次用户修正：条带不再独占一行）；`DetailLayout` 每行两段式：先「标签 …… 数值」行内容，随后追加趋势条带。
 - 数据来源：`useDashboardView` 创建 `useRef(new TrendBuffer())` 并每 tick 推入；经 `LayoutProps` 下传 `buf`，各布局按 `cfg` 经 `trendMap()` 查得自身范围。
 - 趋势条带独占自己的区域，不与指标文字重叠、不改变其排版。
 
