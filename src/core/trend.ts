@@ -118,7 +118,6 @@ const Y_FLOOR_DRAW = 0.985
  * - 变化序列（不分正负）：按窗口 [min,max] 双侧 PAD 铺满条带——lo→底 88%、
  *   hi→顶 12%，高值朝上；
  * - 持平退化（span≤0，不分正负）：全部点画在 Y_FLOOR_DRAW 贴底，不画悬空中线。
- * 条带底部基准线（borderBottom）恒显作视觉参照，不参与归一化。
  * points<2 返回空串。
  */
 export function sparkPaths(
