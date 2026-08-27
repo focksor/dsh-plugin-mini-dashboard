@@ -38,25 +38,27 @@ async function renderComp(el) {
 
 const t = (k) => k
 
-test('Grid：配置了趋势的指标卡在内容流末尾出现独立趋势条带（面积+描边两条 path）', async () => {
+test('Grid：趋势条带与数值同一行（固定宽度右对齐芯片）', async () => {
   const cfg = { ...CONFIG_DEFAULTS, metricTrends: ['speedIn:5m'] }
   const p = await renderComp(React.createElement(GridLayout, {
     view: { activeCount: 0, todayCount: 0, todayIn: 0, todayOut: 0, todayCacheRead: 0, todayCacheWrite: 0, speedIn: 12, speedOut: 5 },
     cfg, t, buf: fedBuf(),
   }))
   try {
-    // 不重叠契约（Task 3b）：条带走常规文档流、固定高、内含 svg；文字无需抗重叠抬升
-    const strip = p.container.querySelector('.dsh-mdb-trend')
-    assert.equal(strip.style.position, 'relative', '条带走常规文档流，非绝对定位覆盖')
-    assert.equal(strip.style.height, '16px', '固定条带高')
-    const svgInStrip = strip.querySelector('svg')
-    assert.notEqual(svgInStrip, null)
-    const card = strip.parentElement
-    const valueSpan = [...card.children].find((el) => el.textContent !== '' && el.tagName === 'SPAN')
-    assert.notEqual(valueSpan.style.position, 'relative', '文字不再需要抗重叠抬升')
+    // 用户二次修正（Task 3c）：条带不再独占一行，与数值共用横向 flex 首行
     const strips = p.container.querySelectorAll('.dsh-mdb-trend')
-    assert.equal(strips.length, 1, '只有 speedIn 一条')
-    assert.equal(strips[0].querySelectorAll('path').length, 2, 'area+line')
+    assert.equal(strips.length, 1)
+    const wrap = strips[0]
+    assert.equal(wrap.style.position, 'relative')
+    assert.equal(wrap.style.width, '56px', '同行情内固定独立宽度')
+    assert.equal(wrap.style.marginLeft, 'auto', '条带右对齐于数值行')
+    assert.equal(wrap.style.flexShrink, '0')
+    const rowEl = wrap.parentElement
+    assert.equal(rowEl.style.display, 'flex', '与数值同行')
+    const valueSpanInRow = rowEl.querySelector('span')
+    assert.notEqual(valueSpanInRow, null, '数值与条带同一父容器')
+    const svgInStrip = wrap.querySelector('svg')
+    assert.equal(svgInStrip.querySelectorAll('path').length, 2)
     assert.equal(svgInStrip.getAttribute('preserveAspectRatio'), 'none')
   } finally { await p.unmount() }
 })

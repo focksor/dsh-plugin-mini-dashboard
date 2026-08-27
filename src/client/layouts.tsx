@@ -88,13 +88,19 @@ function INDEX_OF_TREND(id: MetricId): number {
 
 export const TREND_STRIP_PX = 16
 
+/** Grid 同行情内的条带固定独立宽度（右对齐芯片形态）。 */
+export const TREND_CHIP_W_PX = 56
+
 /** 单指标趋势条带：独占一块固定高度区域，绝不与指标文字重叠；
- * 无配置或窗口内不足 2 点渲染 null（条带同时不占空间）。 */
-export function TrendSpark({ cfg, buf, metricKey, area }: {
+ * 无配置或窗口内不足 2 点渲染 null（条带同时不占空间）。
+ * Grid 卡片内经 style 覆盖为与数值同行、固定宽度右对齐的芯片形态。 */
+export function TrendSpark({ cfg, buf, metricKey, area, style }: {
   cfg: MiniDashboardConfig
   buf?: TrendBuffer
   metricKey: MetricId
   area: boolean
+  /** 调用方可覆盖条带几何（Grid 同行情内为固定宽度芯片形态）。 */
+  style?: React.CSSProperties
 }): React.ReactElement | null {
   // useId 必须先于任何早退调用，保证钩子顺序稳定
   const gid = useId().replace(/[^a-zA-Z0-9]/g, '')
@@ -115,6 +121,7 @@ export function TrendSpark({ cfg, buf, metricKey, area }: {
         marginTop: 2,
         overflow: 'hidden',
         pointerEvents: 'none',
+        ...(style ?? {}),
       }}
     >
       <svg
@@ -155,28 +162,19 @@ export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement
   )
 }
 
-/** 网格卡片：列数可配置，格子按 metricOrder 排列；配置了趋势的卡内容流末尾垫独立条带。 */
+/** 网格卡片：列数可配置，格子按 metricOrder 排列；第一行为横向 flex「数值 + 右对齐定宽趋势条带」，标签保持第二行（用户二次修正：条带不再独占一行）。 */
 export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cfg.gridColumns}, minmax(0, 1fr))`, gap: 4 }}>
       {cells.map((cell) => (
-        <div
-          key={cell.key}
-          style={{
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 1,
-            padding: '4px 6px',
-            borderRadius: 6,
-            background: 'color-mix(in srgb, currentColor 6%, transparent)',
-            minWidth: 0,
-          }}
-        >
-          <span style={valueStyle}>{cell.value}</span>
+        <div key={cell.key} style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span style={valueStyle}>{cell.value}</span>
+            <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true}
+              style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 0 }} />
+          </div>
           <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
-          <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true} />
         </div>
       ))}
     </div>
