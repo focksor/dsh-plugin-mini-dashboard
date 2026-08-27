@@ -15,17 +15,17 @@
 - `RAW_KEEP_MS = 6 * 60_000`；`MAX_RAW_POINTS = 720`；聚合层（`BUCKET_MS` / `COARSE_KEEP_MS` / `Acc` / 折桶）全部删除。
 - 旧落盘值迁移语义 = **静默丢弃**（非速度 token、超档位 token 整条解析失败丢弃），不做就近迁移、不做提示、不写回清理。
 - 默认配置不变：`TREND_DEFAULTS = ['speedIn:5m', 'speedOut:5m']`；`metricTrends` 字段类型仍是 `string[]`。
-- `sparkPaths()` 几何一行不动；`series(index, rangeMs, nowMs)` 对外语义不变（index ∈ {0,1}，越界返回 `[]`）。
-- 测试命令固定为 `pnpm build && node --test --experimental-strip-types test/<file>.mjs`（pretest 已含 build，单独跑时先显式 build）；工作区存在与本计划无关的未提交改动，**每次提交只 add 本任务列出的文件**。
-- 提交信息用中文常规提交格式（仓库既有惯例，如 `feat(client): …` / `docs(spec): …`）。
+- `sparkPaths()` 函数体与其四条既有测试**保持现状一字不动**（2026-08-27 修正流后的铺满归一化语义：变化序列 min/max 双侧 12% 铺满、持平贴底 `Y_FLOOR_DRAW`）；本计划只重写其上方的缓冲段。`series(index, rangeMs, nowMs)` 对外语义不变（index ∈ {0,1}，越界返回 `[]`）。
+- 测试命令固定为 `pnpm build && node --test --experimental-strip-types test/<file>.mjs`（pretest 已含 build，单独跑时先显式 build）。
+- 工作区存在**用户并行线的未提交改动**（`README.md`、`src/client/index.tsx`、`src/client/GearPopover.tsx`、`src/client/OverlayRoot.tsx`、`src/client/services.ts`、`src/core/stats.ts`、`test/gear-popover.test.mjs` 等）。触碰这些文件的任务必须**精准暂存**：只把本任务的 hunk 加进暂存区，绝不把并行线增量卷入提交（沿用上轮台账纪律；无法精准暂存时立即上报控制器裁决）。`src/config.ts`、`src/core/trend.ts`、`src/client/layouts.tsx`、`test/config.test.mjs`、`test/trend.test.mjs`、`test/layouts.test.mjs` 当前无脏区，可整文件 add。
+- 提交信息用中文常规提交格式（仓库既有惯例）。
 
 ---
 
 ### Task 1: config.ts —— 档位收敛与指标白名单
 
 **Files:**
-- Modify: `src/config.ts:39-50`（TrendRange/TREND_RANGE_MS）、`src/config.ts:145-155`（parseTrendToken）
-- Modify: `src/config.ts:52-53` 附近（新增 TREND_METRIC_IDS 导出）
+- Modify: `src/config.ts`（TrendRange/TREND_RANGE_MS 段、新增 TREND_METRIC_IDS 导出、parseTrendToken 一行）
 - Test: `test/config.test.mjs`
 
 **Interfaces:**
@@ -39,7 +39,7 @@
 
 - [ ] **Step 1: 更新失败测试**
 
-替换 `test/config.test.mjs:37-44` 的 `parseTrendToken 合法/非法矩阵` 用例：
+替换 `test/config.test.mjs` 中 `parseTrendToken 合法/非法矩阵` 用例：
 
 ```js
 test('parseTrendToken 合法/非法矩阵', () => {
@@ -58,7 +58,7 @@ test('parseTrendToken 合法/非法矩阵', () => {
 })
 ```
 
-替换 `test/config.test.mjs:46-51` 的 normalize 清洗用例：
+替换 normalize 清洗用例：
 
 ```js
 test('normalizeConfig 清洗脏元素并去重保首个', () => {
@@ -72,7 +72,7 @@ test('normalizeConfig 清洗脏元素并去重保首个', () => {
 })
 ```
 
-在 `test/config.test.mjs:53-57`（非数组用例）之后追加：
+在 `非数组 metricTrends 清洗为空且不抛` 用例之后追加：
 
 ```js
 test('新建档位 3m 属于合法范围', () => {
@@ -88,7 +88,7 @@ Expected: FAIL（`parseTrendToken('cacheRead:1d')` 返回对象而非 null；nor
 
 - [ ] **Step 3: 实现 config.ts**
 
-① 替换 `src/config.ts:39-50`：
+① 替换 `TrendRange` / `TREND_RANGE_MS` 两段：
 
 ```ts
 /** 趋势线时间范围档位（2026-08-27 收缩：仅速度类可用）。 */
@@ -105,7 +105,7 @@ export const TREND_RANGE_MS: Record<TrendRange, number> = {
 export const TREND_METRIC_IDS: readonly MetricId[] = ['speedIn', 'speedOut']
 ```
 
-② `src/config.ts:152` 一行（`parseTrendToken` 内的 id 校验）由
+② `parseTrendToken` 内的 id 校验行由
 
 ```ts
   if (!(METRIC_BASE_ORDER as readonly string[]).includes(id)) return null
@@ -122,7 +122,7 @@ export const TREND_METRIC_IDS: readonly MetricId[] = ['speedIn', 'speedOut']
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `pnpm build && node --test --experimental-strip-types test/config.test.mjs`
-Expected: PASS（全部用例绿）
+Expected: PASS
 
 - [ ] **Step 5: Commit**
 
@@ -133,11 +133,11 @@ git commit -m "refactor(config): 趋势档位收敛 1m/3m/5m 并限定速度双�
 
 ---
 
-### Task 2: trend.ts —— 缓冲彻底简化为 2 维单层原始点
+### Task 2: trend.ts —— 缓冲彻底简化为 2 维单层原始点（sparkPaths 段保持现状）
 
 **Files:**
-- Modify: `src/core/trend.ts`（整文件重写；`sparkPaths()` 及其后的 `PAD` 段原样保留）
-- Test: `test/trend.test.mjs`（重写缓冲相关用例；sparkPaths 段原样保留）
+- Modify: `src/core/trend.ts`（重写文件头部至 TrendBuffer 类结束；其下 sparkPaths 段从 `/** 变化序列双侧余量：窗口 lo 距底、hi 距顶各 12%。 */` 起**逐字保留**）
+- Test: `test/trend.test.mjs`（重写缓冲相关用例；四个 sparkPaths 用例段逐字保留）
 
 **Interfaces:**
 - Consumes: `DashView`（src/core/stats.ts）的 `speedIn` / `speedOut` 字段。
@@ -146,12 +146,16 @@ git commit -m "refactor(config): 趋势档位收敛 1m/3m/5m 并限定速度双�
   - `export const MAX_RAW_POINTS = 720`
   - `export function viewSample(view: DashView): number[]`（返回 `[view.speedIn, view.speedOut]`）
   - `export class TrendBuffer`：`push(t, values)` / `series(index, rangeMs, nowMs)` 签名与语义不变
-  - `export function sparkPaths(points, rangeMs, nowMs): { line: string; area: string }` 不变
-  - 移除导出：`BUCKET_MS`、`COARSE_KEEP_MS`。
+  - 移除导出：`BUCKET_MS`、`COARSE_KEEP_MS`；顶部 `import type { MetricId }` 随 INDEX_OF 死代码一并移除
+  - `sparkPaths(points, rangeMs, nowMs)` 不变（依赖的 `PAD`/`Y_FLOOR_DRAW` 常量与其注释一并保留）。
 
 - [ ] **Step 1: 重写 test/trend.test.mjs**
 
-整个文件替换为（注意：文件尾部的 `coords` 工具函数与四个 `sparkPaths` 用例逐字保留原文，见下方完整内容中标注区段——以下给出的即最终全文）：
+整个文件替换为：下方缓冲段全文 + 文件尾追加分隔注释 `// ===== sparkPaths（原样保留，一段不动）=====` 后，**逐字复制当前文件**中从修复注（path 输出形如…）开始的 `coords` 工具函数与以下四个用例（勿凭记忆默写——现场拷贝防漂移）：
+1. `sparkPaths 变化序列铺满 min/max 带：lo→底 88、hi→顶 12`
+2. `sparkPaths 持平序列贴底（不分正负），不再画悬空中线`
+3. `sparkPaths：X 绝对时间锚定与结构守卫、<2 点空串`
+4. `sparkPaths 含负值退回 min/max 双侧余量归一化`
 
 ```js
 import { test } from 'node:test'
@@ -214,83 +218,24 @@ test('高频长跑内存有界：硬顶 MAX_RAW_POINTS=720', () => {
   // 最新点仍在窗口内可查
   assert.ok(buf.series(0, 60_000, t).some((p) => p.t >= t - 60_000))
 })
-
-// ===== sparkPaths（原样保留，一段不动）=====
-
-// 修复注：path 输出形如 M{x} {y}L{x} {y}…（命令符与坐标间无空格），split 子串解析
-// 与该格式互斥会取到 NaN；统一按数值对提取各命令点坐标（x、y 交替出现）。
-const coords = (line) => {
-  const nums = line.match(/\d+(?:\.\d+)?/g).map(Number)
-  const out = []
-  for (let i = 0; i < nums.length; i += 2) out.push({ x: nums[i], y: nums[i + 1] })
-  return out
-}
-
-test('sparkPaths 零锚定：非负窗口 0 在底边、峰值带顶部余量', () => {
-  const now = 1_800_000_000_000
-  const p = sparkPaths([
-    { t: now - 60_000, v: 0 },
-    { t: now - 30_000, v: 5 },
-    { t: now, v: 10 },
-  ], 120_000, now)
-  assert.match(p.line, /^M[\d.]+ [\d.]+/)
-  assert.match(p.area, / Z$/)
-  const ys = coords(p.line).map((c) => c.y)
-  assert.equal(ys.length, 3)
-  assert.ok(ys[0] >= 96, `0 应贴底 ${ys[0]}`)
-  assert.ok(Math.abs(ys[ys.length - 1] - 12) < 0.5, `峰值应在 12 上余量 ${ys.at(-1)}`)
-})
-
-test('sparkPaths：X 绝对时间锚定、零值持平贴底、<2 点空串', () => {
-  const range = 100_000
-  const now = 1_800_000_000_000
-  const rising = sparkPaths([
-    { t: now - 45_000, v: 0 },
-    { t: now, v: 10 },
-  ], range, now)
-  assert.match(rising.line, /^M[\d.]+ [\d.]+/)
-  assert.match(rising.area, / Z$/)
-  const pairs = coords(rising.line)
-  assert.equal(pairs.length, 2)
-  // 第一条 y 应在下半区（低值），末条在上半区
-  assert.ok(pairs[0].y > pairs[pairs.length - 1].y,
-    `低值应在下 y0=${pairs[0].y} y1=${pairs[pairs.length - 1].y}`)
-  // 年轻缓冲：曲线贴右（首点 x > 50）
-  assert.ok(pairs[0].x > 50)
-  // 零锚定语义：非负持平不再画悬空中线，而是贴条带底边
-  const flatZero = sparkPaths([{ t: now - 50_000, v: 0 }, { t: now, v: 0 }], range, now)
-  const fy = coords(flatZero.line).map((c) => c.y)
-  assert.ok(fy.length === 2 && fy.every((y) => y >= 96 && y <= 98.5),
-    `非负持平应贴底而非悬空中线 ${fy}`)
-  assert.deepEqual(sparkPaths([{ t: now, v: 1 }], range, now), { line: '', area: '' })
-})
-
-test('sparkPaths 含负值退回 min/max 双侧余量归一化', () => {
-  const p = sparkPaths([{ t: 0, v: -10 }, { t: 1, v: 10 }], 100, 1)
-  const ys = coords(p.line).map((c) => c.y)
-  assert.ok(Math.abs(ys[0] - 88) < 0.5 && Math.abs(ys[1] - 12) < 0.5, JSON.stringify(ys))
-  // 兜底分支：含负值的持平序列仍是水平中线
-  const flatNeg = sparkPaths([{ t: 0, v: -5 }, { t: 1, v: -5 }], 100, 1)
-  const fys = coords(flatNeg.line).map((c) => c.y)
-  assert.ok(fys.every((y) => Math.abs(y - 50) < 0.01), JSON.stringify(fys))
-})
 ```
 
 - [ ] **Step 2: 运行测试确认失败**
 
 Run: `pnpm build && node --test --experimental-strip-types test/trend.test.mjs`
-Expected: FAIL（导入的 `MAX_RAW_POINTS` 不存在；聚合层用例已不存在但导入声明报错在先）
+Expected: FAIL（导入的 `MAX_RAW_POINTS` 不存在等模块级错误）
 
-- [ ] **Step 3: 重写 src/core/trend.ts 缓冲段（sparkPaths 段保持原样）**
+- [ ] **Step 3: 重写 src/core/trend.ts 缓冲段**
 
-将文件头部至 `const PAD = 0.12` 之前的内容整体替换为：
+删除文件头部（模块注释起）至 TrendBuffer 类结束的全部内容，替换为（文件其余部分——`PAD`/`Y_FLOOR_DRAW` 常量及其注释、`sparkPaths` 全部——逐字保留）：
 
 ```ts
 /**
  * 趋势线序列纯函数层：视图采样、内存单层原始点缓冲（仅保 6 分钟内速度样本）、
  * 单位空间 path 几何。零 React/DOM 依赖。
  * （2026-08-27 范围收缩：趋势仅限速度两指标，档位 1m/3m/5m；
- * 原 35min 原始层 + 5 分钟桶×24h 聚合层随最大窗口缩水整体移除。）
+ * 原 35min 原始层 + 5 分钟桶×24h 聚合层随最大窗口缩水整体移除；
+ * sparkPaths 的铺满归一化语义同期确立，保持不变。）
  */
 import type { DashView } from './stats.ts'
 
@@ -325,11 +270,9 @@ const emptyV = (): number[] => new Array<number>(DIM).fill(0)
  */
 export class TrendBuffer {
   private raw: RawPoint[] = []
-  private lastT = -Infinity
 
   push(t: number, values: readonly number[]): void {
     if (!Number.isFinite(t)) return
-    this.lastT = t
     const v = emptyV().map((_, i) => finite(values[i]))
     this.raw.push({ t, v })
     this.evict(t)
@@ -355,8 +298,6 @@ export class TrendBuffer {
 }
 ```
 
-（`lastT` 为 push 时序留痕，防御未来调试需求之外无读者——若实现者判断无用可直接删去该私有字段及其赋值，两种形态都算达标。）
-
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `pnpm build && node --test --experimental-strip-types test/trend.test.mjs`
@@ -374,9 +315,9 @@ git commit -m "refactor(core): TrendBuffer 收敛为速度双通道单层缓冲,
 ### Task 3: layouts.tsx —— 指标→向量索引映射收敛
 
 **Files:**
-- Modify: `src/client/layouts.tsx:78-90`（INDEX_OF_TREND）
-- Modify: `src/client/layouts.tsx` 其余部分零改动
-- Test: `test/layouts.test.mjs:23-29`（fedBuf）与 `test/layouts.test.mjs:95`（thin 用例 push）
+- Modify: `src/client/layouts.tsx`（INDEX_OF_TREND 函数，八项 switch 收敛为两项判定）
+- Modify: 其余部分零改动（Grid chip 的 `flexShrink:1/minWidth:28`、value span 省略保护等 3f/3h 成果一律不碰）
+- Test: `test/layouts.test.mjs`（fedBuf 与 thin 单点喂样换形；`'active:1m'` 改 `'todayIn:5m'`）
 
 **Interfaces:**
 - Consumes: Task 2 的 `TrendBuffer.series(index, …)`（index∈{0,1}）、`MetricId` 类型。
@@ -384,7 +325,7 @@ git commit -m "refactor(core): TrendBuffer 收敛为速度双通道单层缓冲,
 
 - [ ] **Step 1: 更新失败测试**
 
-`test/layouts.test.mjs:23-29` 的 fedBuf 改为 2 维喂样（断言无需变更，只换样本形状）：
+fedBuf 改为 2 维喂样（断言无需变更，只换样本形状）：
 
 ```js
 function fedBuf() {
@@ -396,13 +337,13 @@ function fedBuf() {
 }
 ```
 
-`test/layouts.test.mjs:95` thin 用例的单点喂样同步换形：
+thin 用例的单点喂样同步换形：
 
 ```js
   const thin = await renderComp(React.createElement(GridLayout, { ...props(['speedIn:1m']), buf: (() => { const b = new TrendBuffer(); b.push(NOW, [1, 0]); return b })() }))
 ```
 
-同文件 `test/layouts.test.mjs:92` 的 `'active:1m'` 换成同为非速度白名单的 `'todayIn:5m'`（语义等价：未映射指标不得出现条带）：
+`'active:1m'` 换成同为非速度白名单的 `'todayIn:5m'`（语义等价：未映射指标不得出现条带）：
 
 ```js
   const none = await renderComp(React.createElement(GridLayout, { ...props(['todayIn:5m']), buf: fedBuf() }))
@@ -411,11 +352,9 @@ function fedBuf() {
 - [ ] **Step 2: 运行测试确认失败**
 
 Run: `pnpm build && node --test --experimental-strip-types test/layouts.test.mjs`
-Expected: FAIL（Grid/Detail 趋势格内的 path 取错了向量下标或断言前逻辑抛错——INDEX_OF_TREND 八项 switch 在收缩后必然与 2 维缓冲错位）
+Expected: FAIL（八项 switch 与 2 维缓冲错位，趋势格取错向量下标）
 
 - [ ] **Step 3: 实现 INDEX_OF_TREND 收敛**
-
-替换 `src/client/layouts.tsx:78-90`：
 
 ```ts
 /** 与 core/trend.ts 的 viewSample 固定顺序一致；非速度指标无趋势向量，
@@ -444,9 +383,9 @@ git commit -m "refactor(ui): 趋势向量索引收敛到速度双指标"
 ### Task 4: fields.tsx + 词典 —— 三档下拉只出现在速度行
 
 **Files:**
-- Modify: `src/client/fields.tsx:1-16`（import 与 TREND_OPTIONS）、`src/client/fields.tsx:275-287`（条件渲染 select）
-- Modify: `src/client/index.tsx:57-63`（zh 词典趋势键）、`src/client/index.tsx:94-100`（en 词典趋势键）
-- Test: `test/gear-popover.test.mjs:52-60`（select 总数）、`:191-236`（#trend 三个用例）
+- Modify: `src/client/fields.tsx`（import、TREND_OPTIONS、select 条件渲染）
+- Modify: `src/client/index.tsx`（zh/en 词典趋势键增删；该文件含并行线脏区，须精准暂存）
+- Test: `test/gear-popover.test.mjs`（select 总数断言、#trend 三用例重写；该文件含并行线脏区，须精准暂存）
 
 **Interfaces:**
 - Consumes: Task 1 的 `TREND_METRIC_IDS: readonly MetricId[]`、`TrendRange='1m'|'3m'|'5m'`；现有 `nextTrendTokens(cfg, id, next)`。
@@ -454,13 +393,13 @@ git commit -m "refactor(ui): 趋势向量索引收敛到速度双指标"
 
 - [ ] **Step 1: 更新失败测试**
 
-① `test/gear-popover.test.mjs:56` 断言总数：
+① select 总数断言（现值 12）改为：
 
 ```js
     assert.equal(p.container.querySelectorAll('select').length, 6, '4 个全局 + 2 行速度趋势下拉')
 ```
 
-② 整个 `#trend` 区块（`test/gear-popover.test.mjs:191-236`）替换为：
+② 整个 `#trend` 区块三个用例替换为：
 
 ```js
 test('#trend 趋势下拉整组写回：原位替换保序（三档选项）', async () => {
@@ -537,13 +476,13 @@ Expected: FAIL（仍渲染 12 个 select；active 行仍有下拉；options 数�
 
 - [ ] **Step 3: 实现 fields.tsx 与词典**
 
-① `src/client/fields.tsx:2` import 增加 `TREND_METRIC_IDS`：
+① fields.tsx import 行增加 `TREND_METRIC_IDS`：
 
 ```ts
 import { METRIC_BASE_ORDER, TREND_METRIC_IDS, encodeTrendToken, parseTrendToken, trendMap, type MetricId, type MiniDashboardConfig, type TrendRange } from '../config.ts'
 ```
 
-② `src/client/fields.tsx:7-16` 注释与数组替换：
+② `TREND_OPTIONS` 注释与数组替换：
 
 ```ts
 /** 趋势范围选项：off=关闭；2026-08-27 收缩为速度专属三档。 */
@@ -555,7 +494,7 @@ export const TREND_OPTIONS: Array<{ value: string; key: string }> = [
 ]
 ```
 
-③ `src/client/fields.tsx:275-287` 的 `<select …>` 元素整体包一层白名单条件（JSX 内三元包裹，属性与子元素逐字不动）：
+③ SortableVisibleList 内 `<select …>` 元素整体包白名单条件（属性与子元素逐字不动）：
 
 ```tsx
             {(TREND_METRIC_IDS as readonly string[]).includes(id) ? (
@@ -575,7 +514,7 @@ export const TREND_OPTIONS: Array<{ value: string; key: string }> = [
             ) : null}
 ```
 
-④ `src/client/index.tsx` zh 词典（`trendOff/trend1m/trend5m` 之间插入 3 分，删除四个超档位键）：
+④ zh 词典趋势键六行（trendOff…trend1d）替换为四行：
 
 ```ts
     trendOff: '关闭',
@@ -584,7 +523,7 @@ export const TREND_OPTIONS: Array<{ value: string; key: string }> = [
     trend5m: '5分',
 ```
 
-⑤ en 词典同样处理：
+⑤ en 词典同样替换：
 
 ```ts
     trendOff: 'Off',
@@ -593,43 +532,44 @@ export const TREND_OPTIONS: Array<{ value: string; key: string }> = [
     trend5m: '5m',
 ```
 
-（以上两块各替换原先含 `trend30m/trend1h/trend5h/trend1d` 的六行。）
-
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `pnpm build && node --test --experimental-strip-types test/gear-popover.test.mjs`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Commit（精准暂存！）**
 
 ```bash
-git add src/client/fields.tsx src/client/index.tsx test/gear-popover.test.mjs
+# src/client/fields.tsx 无脏区，整文件 add；index.tsx 与 gear-popover.test.mjs 只暂存本任务 hunk
+git add src/client/fields.tsx
+git add -p src/client/index.tsx test/gear-popover.test.mjs   # 仅选趋势相关 hunk
 git commit -m "refactor(ui): 趋势下拉收缩为速度行专属三档(off/1m/3m/5m)"
 ```
+
+提交后自检：`git show --stat HEAD` 应只见 fields.tsx 全量 + 另两文件的部分改动；若无法精准暂存，停下上报控制器，不得整文件卷入。
 
 ---
 
 ### Task 5: README 同步与全量验证
 
 **Files:**
-- Modify: `README.md:13`（功能段趋势线 bullet）
-- Modify: `README.md:41`（配置表 metricTrends 行）
+- Modify: `README.md` 功能段趋势线 bullet 与配置表 `metricTrends` 行；该文件含并行线脏区，须精准暂存
 
 **Interfaces:**
 - Consumes: Task 1–4 的最终行为。
 - Produces: 文档与实现一致；全仓验证命令三连绿。
 
-- [ ] **Step 1: README 功能段 bullet 替换**
+- [ ] **Step 1: 功能段 bullet 整行替换**
 
-`README.md:13` 整行替换为：
+以 `- **指标趋势线**` 开头的整行为锚（现行文本含"曲线按窗口 min/max 双侧 12% 铺满条带高度，持平贴底，窄卡下芯片可收缩避让数值"等 3g/3h 措辞），替换为：
 
 ```markdown
-- **速度趋势线（仅输入/输出速度两指标）** — 悬浮窗速度旁的独立 16px 条带 sparkline（不与文字重叠）：Grid 卡片中条带与数值同行、固定宽度右对齐并带渐变面积，Detail 行纯描边、位于行内容下方，Compact 不绘制、条带底边与数值文字底边对齐，0 值即条带底边。历史为纯客户端内存单层原始点序列（保 6 分钟，上限 720 点），页面刷新后从零积累。分辨率下限 = 刷新间隔。
+- **速度趋势线（仅输入/输出速度两指标）** — 悬浮窗速度旁的独立 16px 条带 sparkline（不与文字重叠）：Grid 卡片中条带与数值同行、固定宽度右对齐并带渐变面积，Detail 行纯描边、位于行内容下方，Compact 不绘制、条带底边与数值文字底边对齐，曲线按窗口 min/max 双侧 12% 铺满条带高度，持平贴底，窄卡下芯片可收缩避让数值。历史为纯客户端内存单层原始点序列（保 6 分钟，上限 720 点），页面刷新后从零积累。分辨率下限 = 刷新间隔。
 ```
 
-- [ ] **Step 2: README 配置表 metricTrends 行替换**
+- [ ] **Step 2: 配置表 metricTrends 行整行替换**
 
-`README.md:41` 整行替换为：
+以 `| `metricTrends` |` 开头的整行为锚，替换为：
 
 ```markdown
 | `metricTrends` | `["speedIn:5m","speedOut:5m"]` | 速度两指标的趋势线 `"id:range"` 编码数组（范围 1m/3m/5m），未列出即关闭；仅在 ⚙ 浮层或设置页「显示项」速度两行的下拉里调整，其余指标无趋势线 |
@@ -640,17 +580,20 @@ git commit -m "refactor(ui): 趋势下拉收缩为速度行专属三档(off/1m/3
 Run: `pnpm build && pnpm test && npx tsc --noEmit`
 Expected: 构建成功、全部测试文件 PASS、tsc 无错误输出。
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 4: Commit（精准暂存！）**
 
 ```bash
-git add README.md
+git add -p README.md   # 仅暂存上述两处 hunk
 git commit -m "docs(readme): 同步速度专属趋势线的档位与存储说明"
 ```
 
+提交后自检同 Task 4 Step 5：并行线 hunk 必须仍在工作区未暂存状态。
+
 ---
 
-## Self-Review 记录（写计划后自查）
+## Self-Review 记录（2026-08-27 二稿，随并行修正流刷新）
 
-- **Spec 覆盖**：§1→Task 1；§2→Task 2；§3→Task 3；§4→Task 4；§5 错误处理表由 Task 1 的清洗矩阵用例覆盖；§6(1)(2)→Task 2/1，§6(3)→Task 4，§6(4)→Task 3/Task 4，§6(5)→Task 5；§7 维持项无任务、无需代码。无缺口。
-- **占位符扫描**：所有步骤给出完整代码/替换全文；「类似 Task N」式引用无；唯一自由度是 Task 2 Step 3 中 `lastT` 私有字段的去留，已在正文写明两种形态均可接受。
-- **类型一致性**：`TREND_METRIC_IDS`（Task 1 定义，Task 4 消费）、`TrendRange '3m'`、`MAX_RAW_POINTS`/`RAW_KEEP_MS`（Task 2 导出并在其测试消费）、`series(index,…)` 2 维语义在 Task 3 映射处一致；`trend3m` 词条键在 fields.tsx `key:'trend3m'` 与词典两端一致。
+- **Spec 覆盖**：§1→Task 1；§2→Task 2；§3→Task 3；§4→Task 4；§5 错误处理表由 Task 1 清洗矩阵覆盖；§6(1)(2)→Task 2/1，§6(3)→Task 4，§6(4)→Task 3/4，§6(5)→Task 5；§7 维持项无代码任务。无缺口。
+- **并行修正流同步**：3g/3h 后 `sparkPaths` 段与其四条测试列为「保持现状」约束对象（Global Constraints 明示）；Grid chip 防挤压成果（flexShrink/minWidth/value-ellipsis）列入 Task 3 不触碰面；README 锚句与替换文案取当前基线。
+- **占位符扫描**：所有步骤给出完整代码；唯一复制型指令是 Task 2 Step 1 尾部的「四个 sparkPaths 用例逐字取自当前文件」——防漂移的刻意设计（台账曾有简报笔误事故，现场拷贝优于计划转抄）。
+- **类型一致性**：`TREND_METRIC_IDS`（Task 1 定义，Task 4 消费）、`'3m'` 档位、`MAX_RAW_POINTS` 导出并在同任务测试消费、2 维向量在 Task 2/3 间一致、`trend3m` 词条键在 fields/词典/测试三处一致。
