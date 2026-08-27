@@ -67,8 +67,7 @@ export class TrendBuffer {
 /** 纯几何：序列 → SVG path 字符串（单位空间 0..1×0..1）。
  * X 按 [now-rangeMs, now] 绝对时间映射：右缘恒为最新数据，缓冲不足整窗时
  * 曲线贴右、左侧留空。Y 归一化：变化序列按窗口 [min,max] 归一化、双侧各留 12% 铺满
- * 条带高度（lo→底 88%、hi→顶 12%，高值朝上）；持平序列不分正负一律贴底。条带底部
- * 恒显基准线仅作视觉参照，不参与归一化。 */
+ * 条带高度（lo→底 88%、hi→顶 12%，高值朝上）；持平序列不分正负一律贴底。 */
 export function sparkPaths(
   points: Array<{ t: number; v: number }>,
   rangeMs: number,
@@ -113,7 +112,7 @@ export function sparkPaths(
 接入点：
 
 - `GridLayout` 卡片格第一行为横向 flex 的「数值 + 右对齐定宽趋势条带（`TREND_CHIP_W_PX = 56`）」同行结构，标签保持第二行（执行期二次用户修正：条带不再独占一行；三次修正：同行容器 `alignItems:'flex-end'`，条带底边与数值文字底边对齐）；`DetailLayout` 每行两段式：先「标签 …… 数值」行内容，随后追加趋势条带。
-- 执行期五次用户修正：Grid 行内芯片改可收缩（`flexShrink:1`、`minWidth:28`）在窄卡下避让数值（数值 span 加溢出省略保护）；同时 `TrendSpark` 新增可选 `baseline` 入参（Grid 传 true），条带底部经排在调用方 style 展开之后的 `borderBottom` 恒显 1px 底部基准线，作常驻视觉参照（不代表 0；执行期六次用户修正：3e 的绝对 0 锚定为过度矫正已回退——曲线按窗口 min/max 双侧 12% 铺满、仅持平贴底）。
+- 执行期五次用户修正：Grid 行内芯片改可收缩（`flexShrink:1`、`minWidth:28`）在窄卡下避让数值（数值 span 加溢出省略保护）；执行期七次用户修正：条带底部恒显 1px 底边线连同 `TrendSpark` 的 `baseline` 入参已按用户要求整体移除（曲线铺满归一化语义不变，仅持平贴底）。
 - 数据来源：`useDashboardView` 创建 `useRef(new TrendBuffer())` 并每 tick 推入；经 `LayoutProps` 下传 `buf`，各布局按 `cfg` 经 `trendMap()` 查得自身范围。
 - 趋势条带独占自己的区域，不与指标文字重叠、不改变其排版。
 
