@@ -90,8 +90,15 @@ export function Panel({ wide, services }: PanelProps): React.ReactElement | null
     if (!cfg.collapsedEnabled) return null
     return (
       <div
-        className="dsh-mdb-root dsh-mdb-rail-wrap"
-        style={{ width: '100%', display: 'flex', justifyContent: 'center', color: 'inherit', fontSize: 9 }}
+        className="dsh-mdb-rail-wrap"
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          color: 'inherit',
+          fontSize: 9,
+          minWidth: 36,
+          padding: '4px 2px',
+        }}
       >
         <RailLayout view={view} cfg={cfg} t={services.t} />
       </div>

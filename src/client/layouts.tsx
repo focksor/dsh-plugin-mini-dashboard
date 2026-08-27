@@ -150,8 +150,9 @@ export function RailLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
         flexDirection: 'column',
         alignItems: 'center',
         gap: 4,
-        width: '100%',
-        padding: '4px 0',
+        minWidth: 36,
+        maxWidth: 52,
+        padding: '2px 0',
         fontSize: 9,
         color: 'inherit',
       }}

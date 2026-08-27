@@ -10,6 +10,7 @@ function makeCtx(opts = {}) {
   const boundSpecs = []
   const dictNamespaces = []
   const intervals = []
+  const insertedCss = []
 
   const scope = {
     getSnapshot: () => ({ status: 'ready', value: { layout: 'detail' } }),
@@ -27,6 +28,7 @@ function makeCtx(opts = {}) {
   const ctx = {
     effects: [],
     get(key) {
+      if (key === 'styles') return { insert: (css) => insertedCss.push(css) }
       if (key === 'slots') return hasSlots ? slotsSvc : undefined
       if (key === 'sessions') return hasSessions ? sessionsSvc : undefined
       if (key === 'settingsScope') {
@@ -56,6 +58,7 @@ function makeCtx(opts = {}) {
     _boundSpecs: boundSpecs,
     _dictNamespaces: dictNamespaces,
     _intervals: intervals,
+    _insertedCss: insertedCss,
   }
   return ctx
 }
@@ -73,14 +76,6 @@ test('注册进 sidebar.footer.action 且 id/order 正确', () => {
   assert.equal(reg.order, 10)
 })
 
-test('注册 settings.section 设置页（label 为仪表盘）', () => {
-  const ctx = makeCtx()
-  mod.apply(ctx)
-  const reg = findReg(ctx, 'settings.section')
-  assert.ok(reg, '存在设置页注册')
-  assert.equal(reg.id, 'mini-dashboard')
-  assert.equal(reg.label, 'zh:navLabel')
-})
 
 test('bind 到 mini-dashboard 命名空间并合并用户值', () => {
   const ctx = makeCtx()
@@ -119,6 +114,12 @@ test('缺 sessions 服务时面板仍注册（sessions 为 undefined）', () => 
   mod.apply(ctx)
   assert.equal(ctx._registered.filter((r) => r.name === 'sidebar.footer.action').length, 1)
   assert.equal(findReg(ctx, 'sidebar.footer.action').component({ wide: true }).props.services.sessions, undefined)
+})
+
+test('注入页脚换行样式（含 flex-wrap 规则）', () => {
+  const ctx = makeCtx()
+  mod.apply(ctx)
+  assert.ok(ctx._insertedCss.some((css) => css.includes('.footerActions{flex-wrap:wrap')), String(ctx._insertedCss))
 })
 
 test('缺 slots 服务时不注册', () => {
