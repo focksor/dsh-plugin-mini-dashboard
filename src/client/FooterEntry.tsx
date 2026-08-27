@@ -90,8 +90,10 @@ export function FooterEntry({ wide, services }: FooterEntryProps): React.ReactEl
   const sessions = services.sessions
   const cfg = useDashboardView(services).cfgSafe
 
-  if (!cfg.enabled || sessions === undefined) return null
-  return wide ? <DockedChip services={services} /> : <RailBranch services={services} />
+  if (sessions === undefined) return null
+  // 停用时仍渲染 chip（置灰），避免关闭入口后无法恢复的死锁；rail 分支维持隐藏语义。
+  if (!wide && !cfg.enabled) return null
+  return wide ? <DockedChip enabled={cfg.enabled} services={services} /> : <RailBranch services={services} />
 }
 
 function RailBranch({ services }: { services: ClientServices }): React.ReactElement | null {
@@ -105,13 +107,14 @@ function RailBranch({ services }: { services: ClientServices }): React.ReactElem
 }
 
 /** 展开态：chip 开关 + 可拖动悬浮面板。 */
-function DockedChip({ services }: { services: ClientServices }): React.ReactElement {
+function DockedChip({ services, enabled }: { services: ClientServices; enabled: boolean }): React.ReactElement {
   const [open, setOpen] = useState(false)
   return (
     <>
       <button
         type="button"
         className="dsh-mdb-chip"
+        data-disabled={enabled ? undefined : 'true'}
         onClick={(e) => {
           e.stopPropagation()
           setOpen((v) => !v)
@@ -120,7 +123,7 @@ function DockedChip({ services }: { services: ClientServices }): React.ReactElem
           border: 'none',
           background: 'transparent',
           color: 'inherit',
-          opacity: 0.7,
+          opacity: enabled ? 0.7 : 0.35,
           cursor: 'pointer',
           fontSize: 11,
           padding: '2px 6px',
@@ -240,7 +243,11 @@ function FloatWindow({ services, onClose }: { services: ClientServices; onClose:
           ×
         </button>
       </div>
-      {layoutBody(view, cfgSafe, services)}
+      {cfgSafe.enabled ? (
+        layoutBody(view, cfgSafe, services)
+      ) : (
+        <div style={{ opacity: 0.6, fontSize: 10, padding: '2px 0' }}>{services.t('disabledHint')}</div>
+      )}
       {gearOpen ? (
         <div style={{ position: 'relative' }}>
           <GearPopover services={services} onClose={() => setGearOpen(false)} />

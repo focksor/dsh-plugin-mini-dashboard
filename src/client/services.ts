@@ -28,6 +28,10 @@ export interface ConfigScopeFace {
 /** Panel 及浮层消费的全部服务；由客户端入口从 ctx 装配。 */
 export interface ClientServices {
   sessions: SessionsFace | undefined
+  /** 最近一次写配置失败的摘要；null 表示没有失败。供浮层显性展示。 */
+  readonly writeErrorBox: { current: string | null }
+  /** 订阅写失败事件（与配置值无关，保证失败时也能触发重渲染）。 */
+  subscribeWriteErrors(cb: () => void): () => void
   /** 解析后的完整配置；两次变更间返回同一对象引用（可作 React 快照）。 */
   getConfig(): MiniDashboardConfig
   /** 订阅配置变更。 */

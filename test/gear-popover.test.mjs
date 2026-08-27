@@ -27,9 +27,11 @@ function makeServices(writable = true) {
   return {
     sets,
     services: {
+      writeErrorBox: { current: null },
       sessions: undefined,
       getConfig: () => value,
       subscribeConfig: () => () => {},
+      subscribeWriteErrors: () => () => {},
       setConfig: (field, val) => sets.push([field, val]),
       configWritable: writable,
       t: (k) => `#${k}`,

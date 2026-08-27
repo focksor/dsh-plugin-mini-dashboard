@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import type { ClientServices } from './services.ts'
 import {
   CollapsedToggles,
@@ -19,6 +19,12 @@ export interface GearPopoverProps {
 export function GearPopover({ services, onClose }: GearPopoverProps): React.ReactElement {
   const cfg = services.getConfig()
   const writable = services.configWritable
+  // 写失败不改变配置快照（React 会 bailout），需要独立通道驱动本组件重渲染
+  const [writeErr, setWriteErr] = useState<string | null>(services.writeErrorBox.current)
+  useEffect(
+    () => services.subscribeWriteErrors(() => setWriteErr(services.writeErrorBox.current)),
+    [services],
+  )
 
   return (
     <>
@@ -103,6 +109,11 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         <CollapsedToggles cfg={cfg} services={services} />
         {!writable ? (
           <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>
+        ) : null}
+        {writeErr !== null ? (
+          <div style={{ color: '#e5484d', fontSize: 10 }}>
+            {services.t('writeFailed')}: {writeErr}
+          </div>
         ) : null}
         <div style={{ opacity: 0.6, fontSize: 10 }}>{services.t('configHint')}</div>
       </div>

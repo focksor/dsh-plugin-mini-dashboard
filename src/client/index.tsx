@@ -42,6 +42,8 @@ const DICT = {
     master: '启用面板',
     navLabel: '仪表盘',
     collapsedMaster: '折叠时显示（rail）',
+    disabledHint: '面板已停用：勾选「启用面板」恢复',
+    writeFailed: '写入失败',
   },
   en: {
     active: 'Active',
@@ -69,6 +71,8 @@ const DICT = {
     master: 'Enable panel',
     navLabel: 'Dashboard',
     collapsedMaster: 'Show on collapsed rail',
+    disabledHint: 'Panel disabled: tick Enable to restore',
+    writeFailed: 'Write failed',
   },
 } as const
 
@@ -115,13 +119,35 @@ function resolveServices(ctx: CtxLike): ClientServices {
 
   const getConfig = (): MiniDashboardConfig => (scope === undefined ? cached : (recompute(), cached))
 
+  const writeErrorBox: { current: string | null } = { current: null }
+  const writeErrorListeners = new Set<() => void>()
+  const notifyAll = () => {
+    for (const l of configListeners) l()
+    for (const l of writeErrorListeners) l()
+  }
   const setConfig = (field: string, value: unknown): void => {
     if (scope === undefined) return
-    Promise.resolve(scope.set(field, value)).catch(() => {})
+    Promise.resolve(scope.set(field, value))
+      .then(() => {
+        // 成功后清除历史失败痕迹（引用不变也要触发浮层刷新）
+        if (writeErrorBox.current !== null) {
+          writeErrorBox.current = null
+          for (const l of writeErrorListeners) l()
+        }
+      })
+      .catch((err: unknown) => {
+        writeErrorBox.current = err instanceof Error ? err.message : String(err)
+        for (const l of writeErrorListeners) l()
+      })
   }
 
   return {
     sessions,
+    writeErrorBox,
+    subscribeWriteErrors: (cb) => {
+      writeErrorListeners.add(cb)
+      return () => writeErrorListeners.delete(cb)
+    },
     getConfig,
     subscribeConfig: (cb) => {
       configListeners.add(cb)

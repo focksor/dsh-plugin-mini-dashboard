@@ -34,17 +34,29 @@ function makeServices(overrides = {}) {
   }
   let value = { ...CONFIG_DEFAULTS, ...overrides }
   const listeners = new Set()
+  const writeErrorListeners = new Set()
   const sets = []
+  const writeErrorBox = { current: null }
   const listSnapshot = { ids: Object.keys(rows), byId: rows, current: 's1' }
   return {
     sets,
+    setValue(next) { value = next; for (const l of listeners) l() },
+    failNextWrite(msg) {
+      writeErrorBox.current = msg
+      for (const l of writeErrorListeners) l()
+    },
     services: {
+      writeErrorBox,
       sessions: {
         list: { getSnapshot: () => listSnapshot, subscribe: () => () => {} },
       },
       getConfig: () => value,
       subscribeConfig: (cb) => { listeners.add(cb); return () => listeners.delete(cb) },
-      setConfig: (field, val) => sets.push([field, val]),
+      subscribeWriteErrors: (cb) => { writeErrorListeners.add(cb); return () => writeErrorListeners.delete(cb) },
+      setConfig: (field, val) => {
+        if (writeErrorBox.current !== null && !value.enabled) return
+        sets.push([field, val])
+      },
       configWritable: true,
       t: (k) => `#${k}`,
       interval: () => () => {},
@@ -129,4 +141,32 @@ test('rail 分支保持：collapsedEnabled 默认关闭隐藏，开启后显示�
     assert.ok(rail)
     assert.ok(rail.textContent.includes('#active'))
   } finally { await pOn.unmount() }
+})
+
+
+test('总开关关闭：chip 置灰保留，打开悬浮窗显示恢复提示而非消失', async () => {
+  const m = makeServices()
+  const p = await renderEntry(m.services)
+  try {
+    await click(p.container.querySelector('.dsh-mdb-chip'))
+    assert.ok(p.container.querySelector('.dsh-mdb-float'), '开启时悬浮窗在')
+    await act(async () => m.setValue({ ...CONFIG_DEFAULTS, enabled: false }))
+    assert.equal(p.container.querySelector('.dsh-mdb-chip').getAttribute('data-disabled'), 'true', 'chip 置灰标记')
+    const floatEl = p.container.querySelector('.dsh-mdb-float')
+    assert.ok(floatEl, '悬浮窗不卸载')
+    assert.ok(floatEl.textContent.includes('#disabledHint'), '显示恢复提示')
+  } finally { await p.unmount() }
+})
+
+test('写入失败显性化：浮层出现失败行', async () => {
+  const m = makeServices()
+  const p = await renderEntry(m.services)
+  try {
+    await click(p.container.querySelector('.dsh-mdb-chip'))
+    await click([...p.container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'settings'))
+    await act(async () => m.failNextWrite('SETTINGS_CONFLICT'))
+    const fl = p.container.querySelector('.dsh-mdb-float')
+    assert.ok(fl.textContent.includes('#writeFailed'))
+    assert.ok(p.container.textContent.includes('SETTINGS_CONFLICT'))
+  } finally { await p.unmount() }
 })
