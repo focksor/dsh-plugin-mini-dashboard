@@ -171,9 +171,9 @@ export function useDashboardView(services: ClientServices): {
 
 function layoutBody(view: DashView, cfg: MiniDashboardConfig, services: ClientServices, buf?: TrendBuffer, fillV?: boolean): React.ReactElement {
   const t = services.t
-  if (cfg.layout === 'compact') return <CompactLayout view={view} cfg={cfg} t={t} />
-  if (cfg.layout === 'detail') return <DetailLayout view={view} cfg={cfg} t={t} buf={buf} />
-  return <GridLayout view={view} cfg={cfg} t={t} buf={buf} />
+  if (cfg.layout === 'compact') return <CompactLayout view={view} cfg={cfg} t={t} fillV={fillV} />
+  if (cfg.layout === 'detail') return <DetailLayout view={view} cfg={cfg} t={t} buf={buf} fillV={fillV} />
+  return <GridLayout view={view} cfg={cfg} t={t} buf={buf} fillV={fillV} />
 }
 
 /** 跨组件（设置页 ↔ 悬浮窗）共享的浮层开关。 */
