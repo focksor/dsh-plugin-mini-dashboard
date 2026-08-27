@@ -8,8 +8,8 @@ import {
   type DashView,
   type RowLike,
 } from '../core/stats.ts'
-import type { ClientServices, SessionsFace } from './services.ts'
-import { CompactLayout, DetailLayout, GridLayout, RailLayout } from './layouts.tsx'
+import type { ClientServices } from './services.ts'
+import { CompactLayout, DetailLayout, GridLayout } from './layouts.tsx'
 import { GearPopover } from './GearPopover.tsx'
 
 const EMPTY_LIST: { ids: readonly string[]; byId: Record<string, RowLike>; current: string | undefined } = {
@@ -18,11 +18,49 @@ const EMPTY_LIST: { ids: readonly string[]; byId: Record<string, RowLike>; curre
   current: undefined,
 }
 
+/** 悬浮窗头部仅 hover 显示的样式（只作用于本插件自身类名）。 */
+export const FLOAT_HEAD_CSS = [
+  '.dsh-mdb-float .dsh-mdb-head{opacity:0;transition:opacity .15s ease;}',
+  '.dsh-mdb-float:hover .dsh-mdb-head,.dsh-mdb-float:focus-within .dsh-mdb-head{opacity:1;}',
+].join('')
+
+/** 跨组件（设置页 ↔ 悬浮窗）共享的浮层开关。 */
+const floatOpenStore = {
+  open: true,
+  listeners: new Set<() => void>(),
+  set(v: boolean): void {
+    this.open = v
+    for (const l of this.listeners) l()
+  },
+  subscribe(cb: () => void): () => void {
+    this.listeners.add(cb)
+    return () => this.listeners.delete(cb)
+  },
+}
+
+/** 设置页「显示悬浮窗」按钮调用。 */
+export function showFloatWindow(): void {
+  floatOpenStore.set(true)
+}
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.min(Math.max(n, lo), hi)
+}
+
+interface FreePos {
+  x: number
+  y: number
+}
+
+interface FreeSize {
+  w: number
+  h: number | null
+}
+
 /** 共享数据钩子：快照订阅 + 刷新节拍 + 速度采样 → 视图与配置。 */
 export function useDashboardView(services: ClientServices): {
   view: DashView
   cfgSafe: ReturnType<ClientServices['getConfig']>
-  sessions: SessionsFace | undefined
 } {
   const sessions = services.sessions
   const cfgSafe = useSyncExternalStore(
@@ -57,16 +95,16 @@ export function useDashboardView(services: ClientServices): {
       scopeKeyRef.current = scopeKey
     }
     const all = Object.values(listSnapshot.byId)
-    let scoped = visibleRows(all, cfgSafe)
+    let scoped = visibleRows(all)
     if (cfgSafe.speedScope === 'current' && listSnapshot.current !== undefined) {
-      scoped = visibleRows(all.filter((row) => row.id === listSnapshot.current), cfgSafe)
+      scoped = visibleRows(all.filter((row) => row.id === listSnapshot.current))
     }
     const cum = cumulativeTotals(scoped)
     speed.push(Date.now(), cum.inTotal, cum.outTotal)
   })
 
-  const view = buildView(visibleRows(Object.values(listSnapshot.byId), cfgSafe), speedRef.current.rates(), Date.now())
-  return { view, cfgSafe, sessions }
+  const view = buildView(visibleRows(Object.values(listSnapshot.byId)), speedRef.current.rates(), Date.now())
+  return { view, cfgSafe }
 }
 
 function layoutBody(view: DashView, cfg: ReturnType<ClientServices['getConfig']>, services: ClientServices): React.ReactElement {
@@ -76,68 +114,22 @@ function layoutBody(view: DashView, cfg: ReturnType<ClientServices['getConfig']>
 }
 
 /**
- * shell.overlay 常驻占位：屏幕右缘竖排启动 Tab + 可拖动悬浮仪表盘。
- * enabled=false 时悬浮窗隐藏，Tab 置灰仍可点击一键恢复。
+ * shell.overlay 常驻占位：可拖动/拉伸的悬浮仪表盘。
+ * enabled=false 或用户点 × 关闭时不渲染；打开状态由 floatOpenStore 共享（设置页按钮可拉起）。
  */
-export function OverlayRoot({ services }: { services: ClientServices }): React.ReactElement {
+export function OverlayRoot({ services }: { services: ClientServices }): React.ReactElement | null {
   const { view, cfgSafe } = useDashboardView(services)
-  const [open, setOpen] = useState(true)
-
-  const openFloat = (): void => {
-    if (!cfgSafe.enabled) {
-      services.setConfig('enabled', true)
-      setOpen(true)
-      return
-    }
-    setOpen((v) => !v)
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        className="dsh-mdb-tab"
-        data-disabled={cfgSafe.enabled ? undefined : 'true'}
-        title={cfgSafe.enabled ? 'dashboard' : services.t('disabledHint')}
-        onClick={(e) => {
-          e.stopPropagation()
-          openFloat()
-        }}
-        style={{
-          position: 'fixed',
-          right: 0,
-          top: '40%',
-          zIndex: 49,
-          writingMode: 'vertical-rl',
-          border: '1px solid color-mix(in srgb, CanvasText 18%, transparent)',
-          borderRight: 'none',
-          borderRadius: '8px 0 0 8px',
-          background: 'Canvas',
-          color: 'CanvasText',
-          opacity: cfgSafe.enabled ? 0.75 : 0.4,
-          cursor: 'pointer',
-          fontSize: 11,
-          padding: '10px 3px',
-          letterSpacing: 1,
-        }}
-      >
-        dashboard
-      </button>
-      {cfgSafe.enabled && open ? <FloatWindow services={services} view={view} cfgSafe={cfgSafe} onClose={() => setOpen(false)} /> : null}
-    </>
+  const open = useSyncExternalStore(
+    useCallback((cb: () => void) => floatOpenStore.subscribe(cb), []),
+    () => floatOpenStore.open,
+    () => true,
   )
+
+  if (!cfgSafe.enabled || !open) return null
+  return <FloatWindow services={services} view={view} cfgSafe={cfgSafe} onClose={() => floatOpenStore.set(false)} />
 }
 
-interface FreePos {
-  x: number
-  y: number
-}
-
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.min(Math.max(n, lo), hi)
-}
-
-/** 自由拖动悬浮仪表盘；配置浮层打开期间本窗透明度不低于 0.9 保证可读。 */
+/** 自由拖动 + 右下角拉伸的悬浮仪表盘；位置与尺寸持久化到配置。 */
 export function FloatWindow({
   services,
   view,
@@ -152,10 +144,16 @@ export function FloatWindow({
   const [pos, setPos] = useState<FreePos | null>(
     cfgSafe.posX >= 0 && cfgSafe.posY >= 0 ? { x: cfgSafe.posX, y: cfgSafe.posY } : null,
   )
+  const initialSize: FreeSize = {
+    w: cfgSafe.floatWidth >= 200 ? cfgSafe.floatWidth : 240,
+    h: cfgSafe.floatHeight >= 120 ? cfgSafe.floatHeight : null,
+  }
+  const sizeRef = useRef<FreeSize>(initialSize)
+  const [size, setSize] = useState<FreeSize>(initialSize)
+  const posRef = useRef<FreePos | null>(pos)
   const [gearOpen, setGearOpen] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(null)
-  const posRef = useRef<FreePos | null>(pos)
 
   const startDrag = (e: React.MouseEvent): void => {
     e.preventDefault()
@@ -192,8 +190,37 @@ export function FloatWindow({
     window.addEventListener('mouseup', onUp)
   }
 
-  const rawOpacity = clamp(cfgSafe.floatOpacity / 100, 0.6, 1)
-  const effectiveOpacity = gearOpen ? Math.max(rawOpacity, 0.9) : rawOpacity
+  // 透明度：floatTransparency % 表示透明程度（0 全不透明，40 最透）；配置浮层打开期间抬升至 ≥0.9 保证控件可读
+  const baseOpacity = clamp(1 - cfgSafe.floatTransparency / 100, 0.6, 1)
+  const effectiveOpacity = gearOpen ? Math.max(baseOpacity, 0.9) : baseOpacity
+
+  const startResize = (e: React.MouseEvent): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    const startRect = ref.current?.getBoundingClientRect()
+    let next: FreeSize = { w: startRect?.width ?? size.w, h: startRect?.height ?? size.h ?? 160 }
+    let moved = false
+
+    let curW = next.w
+    let curH = next.h ?? 160
+    const onMove = (ev: MouseEvent): void => {
+      moved = true
+      curW = clamp(curW + (ev.clientX - e.clientX), 200, Math.max(window.innerWidth - 40, 240))
+      curH = clamp(curH + (ev.clientY - e.clientY), 120, Math.max(window.innerHeight - 40, 160))
+      const n: FreeSize = { w: curW, h: curH }
+      sizeRef.current = n
+      setSize(n)
+    }
+    const onUp = (): void => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+      if (!moved) return
+      services.setConfig('floatWidth', Math.round(sizeRef.current.w))
+      if (sizeRef.current.h !== null) services.setConfig('floatHeight', Math.round(sizeRef.current.h))
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   return (
     <div
@@ -202,15 +229,17 @@ export function FloatWindow({
       style={{
         position: 'fixed',
         zIndex: 50,
-        width: 240,
+        width: size.w,
+        height: size.h ?? undefined,
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
         padding: 8,
         borderRadius: 10,
         border: '1px solid color-mix(in srgb, CanvasText 22%, transparent)',
-        background: 'Canvas',
-        color: 'CanvasText',
+        /* 背景与 DSH 同源：优先应用表面色变量，缺失时回退系统色 */
+        background: 'var(--dsh-bg, var(--dsh-surface, Canvas))',
+        color: 'var(--dsh-text, CanvasText)',
         boxShadow: '0 10px 32px rgba(0,0,0,0.35)',
         fontSize: 12,
         opacity: effectiveOpacity,
@@ -219,7 +248,7 @@ export function FloatWindow({
       onClick={(e) => e.stopPropagation()}
     >
       <div
-        className="dsh-mdb-drag"
+        className="dsh-mdb-head dsh-mdb-drag"
         onMouseDown={startDrag}
         style={{ display: 'flex', alignItems: 'center', gap: 4, cursor: 'move', userSelect: 'none' }}
       >
@@ -227,8 +256,8 @@ export function FloatWindow({
         <button
           type="button"
           aria-label="settings"
-          onClick={(e) => {
-            e.stopPropagation()
+          onClick={(ev) => {
+            ev.stopPropagation()
             setGearOpen((v) => !v)
           }}
           style={{ border: 'none', background: 'transparent', color: 'inherit', opacity: 0.6, cursor: 'pointer', padding: 2, fontSize: 11, lineHeight: 1 }}
@@ -238,8 +267,8 @@ export function FloatWindow({
         <button
           type="button"
           aria-label="close"
-          onClick={(e) => {
-            e.stopPropagation()
+          onClick={(ev) => {
+            ev.stopPropagation()
             onClose()
           }}
           style={{ border: 'none', background: 'transparent', color: 'inherit', opacity: 0.6, cursor: 'pointer', padding: 2, fontSize: 11, lineHeight: 1 }}
@@ -247,12 +276,26 @@ export function FloatWindow({
           ×
         </button>
       </div>
-      {layoutBody(view, cfgSafe, services)}
-      {gearOpen ? (
-        <div style={{ position: 'relative' }}>
-          <GearPopover services={services} onClose={() => setGearOpen(false)} />
-        </div>
-      ) : null}
+      <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+        {layoutBody(view, cfgSafe, services)}
+        {gearOpen ? (
+          <div style={{ position: 'relative' }}>
+            <GearPopover services={services} onClose={() => setGearOpen(false)} />
+          </div>
+        ) : null}
+      </div>
+      <div
+        aria-label="resize"
+        onMouseDown={startResize}
+        style={{
+          position: 'absolute',
+          right: 0,
+          bottom: 0,
+          width: 14,
+          height: 14,
+          cursor: 'nwse-resize',
+        }}
+      />
     </div>
   )
 }

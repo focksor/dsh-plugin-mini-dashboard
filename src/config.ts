@@ -3,13 +3,42 @@ import z from '@deepseek-ai/schemastery'
 /** settings 命名空间：宿主注册与客户端 bind 共用的唯一标识。 */
 export const NS = 'mini-dashboard'
 
-/** 仪表盘完整配置（扁平字段；settings 写路径 set(field, value) 只接受顶层标量）。 */
+/** 指标稳定 ID 与默认排列。 */
+export type MetricId =
+  | 'active'
+  | 'todaySessions'
+  | 'speedIn'
+  | 'speedOut'
+  | 'todayIn'
+  | 'todayOut'
+  | 'cache'
+
+export const METRIC_BASE_ORDER: MetricId[] = [
+  'active',
+  'todaySessions',
+  'speedIn',
+  'speedOut',
+  'todayIn',
+  'todayOut',
+  'cache',
+]
+
+const METRIC_UNION = z.union([
+  'active',
+  'todaySessions',
+  'speedIn',
+  'speedOut',
+  'todayIn',
+  'todayOut',
+  'cache',
+])
+
+/** 仪表盘完整配置（扁平字段；settings 写路径 set(field, value) 只接受顶层标量/整体数组）。 */
 export interface MiniDashboardConfig {
   enabled: boolean
   layout: 'compact' | 'grid' | 'detail'
   refreshMs: 1000 | 2000 | 5000 | 10000 | 30000
   speedScope: 'all' | 'current'
-  includeSubSessions: boolean
   cacheSplit: boolean
   activeVisible: boolean
   todaySessionsVisible: boolean
@@ -18,22 +47,18 @@ export interface MiniDashboardConfig {
   todayInVisible: boolean
   todayOutVisible: boolean
   todayCacheVisible: boolean
-  /** 折叠为 56px rail 时显示单列狭长迷你视图 */
-  collapsedEnabled: boolean
-  collapsedActiveVisible: boolean
-  collapsedTodaySessionsVisible: boolean
-  collapsedSpeedInVisible: boolean
-  collapsedSpeedOutVisible: boolean
-  collapsedTodayInVisible: boolean
-  collapsedTodayOutVisible: boolean
-  collapsedCacheVisible: boolean
   /** 网格布局每行列数 */
   gridColumns: 1 | 2 | 3 | 4
-  /** 悬浮窗不透明度百分比（60–100） */
-  floatOpacity: number
+  /** 悬浮窗透明度百分比（语义=透明程度：0 不透明，40 最透；滑杆下限保证可读） */
+  floatTransparency: number
+  /** 悬浮窗宽度；高度 -1 表示随内容自适应 */
+  floatWidth: number
+  floatHeight: number
   /** 悬浮窗位置；-1 表示自动放置（右下） */
   posX: number
   posY: number
+  /** 指标显示顺序（整组覆盖写） */
+  metricOrder: MetricId[]
 }
 
 export const CONFIG_DEFAULTS: MiniDashboardConfig = {
@@ -41,7 +66,6 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   layout: 'grid',
   refreshMs: 2000,
   speedScope: 'current',
-  includeSubSessions: false,
   cacheSplit: false,
   activeVisible: true,
   todaySessionsVisible: true,
@@ -50,18 +74,13 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   todayInVisible: true,
   todayOutVisible: true,
   todayCacheVisible: true,
-  collapsedEnabled: false,
-  collapsedActiveVisible: true,
-  collapsedTodaySessionsVisible: true,
-  collapsedSpeedInVisible: false,
-  collapsedSpeedOutVisible: false,
-  collapsedTodayInVisible: false,
-  collapsedTodayOutVisible: false,
-  collapsedCacheVisible: false,
   gridColumns: 2,
-  floatOpacity: 100,
+  floatTransparency: 0,
+  floatWidth: 240,
+  floatHeight: -1,
   posX: -1,
   posY: -1,
+  metricOrder: [...METRIC_BASE_ORDER],
 }
 
 export const Config = z.object({
@@ -69,7 +88,6 @@ export const Config = z.object({
   layout: z.union(['compact', 'grid', 'detail']).default('grid'),
   refreshMs: z.union([1000, 2000, 5000, 10000, 30000]).default(2000),
   speedScope: z.union(['all', 'current']).default('current'),
-  includeSubSessions: z.boolean().default(false),
   cacheSplit: z.boolean().default(false),
   activeVisible: z.boolean().default(true),
   todaySessionsVisible: z.boolean().default(true),
@@ -78,16 +96,11 @@ export const Config = z.object({
   todayInVisible: z.boolean().default(true),
   todayOutVisible: z.boolean().default(true),
   todayCacheVisible: z.boolean().default(true),
-  collapsedEnabled: z.boolean().default(false),
-  collapsedActiveVisible: z.boolean().default(true),
-  collapsedTodaySessionsVisible: z.boolean().default(true),
-  collapsedSpeedInVisible: z.boolean().default(false),
-  collapsedSpeedOutVisible: z.boolean().default(false),
-  collapsedTodayInVisible: z.boolean().default(false),
-  collapsedTodayOutVisible: z.boolean().default(false),
-  collapsedCacheVisible: z.boolean().default(false),
   gridColumns: z.union([1, 2, 3, 4]).default(2),
-  floatOpacity: z.number().default(100),
+  floatTransparency: z.number().default(0),
+  floatWidth: z.number().default(240),
+  floatHeight: z.number().default(-1),
   posX: z.number().default(-1),
   posY: z.number().default(-1),
+  metricOrder: z.array(METRIC_UNION).default([...METRIC_BASE_ORDER]),
 })

@@ -21,10 +21,6 @@ export interface RowLike {
   projectionValues?: { tokenUsage?: Partial<TokenUsageBuckets> } | undefined
 }
 
-export interface VisibleOpts {
-  includeSubSessions: boolean
-}
-
 export interface SpeedRates {
   inPerSec: number
   outPerSec: number
@@ -47,11 +43,11 @@ interface Sample {
   outTotal: number
 }
 
-/** 过滤规则：排除空白会话；默认排除持久标记为子代理的会话（fork 分支不算）。 */
-export function visibleRows(rows: RowLike[], opts: VisibleOpts): RowLike[] {
+/** 过滤规则（固定）：排除空白会话与子代理会话。 */
+export function visibleRows(rows: RowLike[]): RowLike[] {
   return rows.filter((row) => {
     if (row.blank === true) return false
-    if (!opts.includeSubSessions && row.origin === 'subagent') return false
+    if (row.origin === 'subagent') return false
     return true
   })
 }

@@ -39,17 +39,15 @@ function usage(input, out, cacheRead = 0, cacheWrite = 0) {
   }
 }
 
-test('visibleRows 排除空白与子代理', () => {
+test('visibleRows 固定排除空白与子代理', () => {
   const rows = [
     row({ id: 'a' }),
     row({ id: 'blank', blank: true }),
     row({ id: 'sub', origin: 'subagent' }),
     row({ id: 'fork', parentId: 'p' }),
   ]
-  const strict = visibleRows(rows, { includeSubSessions: false })
-  assert.deepEqual(strict.map((r) => r.id), ['a', 'fork'])
-  const loose = visibleRows(rows, { includeSubSessions: true })
-  assert.deepEqual(loose.map((r) => r.id), ['a', 'sub', 'fork'])
+  const kept = visibleRows(rows)
+  assert.deepEqual(kept.map((r) => r.id), ['a', 'fork'])
 })
 
 test('isToday 午夜边界', () => {

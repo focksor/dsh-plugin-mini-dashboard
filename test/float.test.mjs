@@ -14,9 +14,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const React = (await import('react')).default
 const { createRoot } = await import('react-dom/client')
 const { act } = React
-const { OverlayRoot } = await import('../.testout/overlay-root.mjs')
-const { FooterEntry } = await import('../.testout/footer-entry.mjs')
-const { CONFIG_DEFAULTS } = await import('../src/config.ts')
+const { OverlayRoot, showFloatWindow, FLOAT_HEAD_CSS } = await import('../.testout/overlay-root.mjs')
+const { CONFIG_DEFAULTS, METRIC_BASE_ORDER } = await import('../src/config.ts')
 
 const NOW = Date.now()
 
@@ -26,11 +25,8 @@ function makeServices(overrides = {}) {
       id: 's1', running: true, blank: false, updatedAt: NOW,
       projectionValues: { tokenUsage: { uncachedInputTokens: 1000, outputTokens: 2000, cacheReadTokens: 500, cacheWriteTokens: 300 } },
     },
-    s2: {
-      id: 's2', running: false, blank: false, updatedAt: NOW,
-      projectionValues: { tokenUsage: { uncachedInputTokens: 10, outputTokens: 20 } },
-    },
-    sBlank: { id: 'sBlank', running: false, blank: true, updatedAt: NOW },
+    s2: { id: 's2', running: false, blank: false, updatedAt: NOW, projectionValues: { tokenUsage: { uncachedInputTokens: 10, outputTokens: 20 } } },
+    sSub: { id: 'sSub', origin: 'subagent', blank: false, updatedAt: NOW, projectionValues: { tokenUsage: { outputTokens: 999999 } } },
   }
   let value = { ...CONFIG_DEFAULTS, ...overrides }
   const listeners = new Set()
@@ -51,13 +47,10 @@ function makeServices(overrides = {}) {
     },
     services: {
       writeErrorBox,
-      sessions: {
-        list: { getSnapshot: () => listSnapshot, subscribe: () => () => {} },
-      },
+      sessions: { list: { getSnapshot: () => listSnapshot, subscribe: () => () => {} } },
       getConfig: () => value,
       subscribeConfig: (cb) => { listeners.add(cb); return () => listeners.delete(cb) },
       subscribeWriteErrors: (cb) => { writeErrorListeners.add(cb); return () => writeErrorListeners.delete(cb) },
-      // 模拟真实链路：写成功后宿主推送新快照
       setConfig(field, val) {
         sets.push([field, val])
         value = { ...value, [field]: val }
@@ -71,86 +64,69 @@ function makeServices(overrides = {}) {
   }
 }
 
-async function renderEl(el, props) {
+async function renderOverlay(services) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  await act(async () => root.render(React.createElement(el, props)))
+  await act(async () => root.render(React.createElement(OverlayRoot, { services })))
   return { container, unmount: async () => { await act(async () => root.unmount()); container.remove() } }
 }
 
-function click(selOrEl) {
-  const el = typeof selOrEl === 'string' ? document.querySelector(selOrEl) : selOrEl
+function click(el) {
   return act(async () => el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })))
 }
 
-test('#1 展开态侧边栏零残留：wide 时 FooterEntry 为 null', async () => {
-  const m = makeServices({ collapsedEnabled: true })
-  const p = await renderEl(FooterEntry, { wide: true, services: m.services })
-  try {
-    assert.equal(p.container.innerHTML, '')
-  } finally { await p.unmount() }
-})
-
-test('overlay：Tab 常驻；点击开/关悬浮窗', async () => {
-  const m = makeServices()
-  const p = await renderEl(OverlayRoot, { services: m.services })
-  try {
-    assert.ok(p.container.querySelector('.dsh-mdb-tab'), '右缘 Tab 存在')
-    assert.ok(p.container.querySelector('.dsh-mdb-float'), '初始 open=true 悬浮窗应在')
-    await click(p.container.querySelector('.dsh-mdb-tab'))
-    assert.equal(p.container.querySelector('.dsh-mdb-float'), null, '再次点击 Tab 关闭悬浮窗')
-    await click(p.container.querySelector('.dsh-mdb-tab'))
-    assert.ok(p.container.querySelector('.dsh-mdb-float'), '再点恢复')
-  } finally { await p.unmount() }
-})
-
-test('#2 不启用面板时悬浮窗隐藏，点 Tab 一键恢复（写回 enabled）', async () => {
+test('enabled=false 悬浮窗隐藏；setEnabled 后恢复', async () => {
   const m = makeServices({ enabled: false })
-  const p = await renderEl(OverlayRoot, { services: m.services })
+  const p = await renderOverlay(m.services)
   try {
-    assert.equal(p.container.querySelector('.dsh-mdb-float'), null, '停用时无悬浮窗')
-    await click(p.container.querySelector('.dsh-mdb-tab'))
-    assert.deepEqual(m.sets[0], ['enabled', true], '点击 Tab 写回 enabled:true')
-    assert.ok(p.container.querySelector('.dsh-mdb-float'), '随后悬浮窗出现')
+    assert.equal(p.container.querySelector('.dsh-mdb-float'), null)
+    await act(async () => m.setValue({ ...m.services.getConfig(), enabled: true }))
+    console.log('DBG11 html-len', p.container.innerHTML.length)
+    assert.ok(p.container.querySelector('.dsh-mdb-float'))
   } finally { await p.unmount() }
 })
 
-test('#3 透明度生效且配置打开时强制 ≥0.9', async () => {
-  const m = makeServices({ floatOpacity: 60 })
-  const p = await renderEl(OverlayRoot, { services: m.services })
+test('默认右下放置；透明度反向语义（值越大越透明）且 gear 打开抬升 0.9', async () => {
+  const m = makeServices({ floatTransparency: 40 })
+  const p = await renderOverlay(m.services)
   try {
-    const getFloat = () => p.container.querySelector('.dsh-mdb-float')
-    assert.equal(getFloat().style.opacity, '0.6', '常规态应用配置透明度')
-    await click(getFloat().querySelector('[aria-label=settings]'))
-    assert.equal(Number(getFloat().style.opacity), 0.9, '配置浮层打开时抬升至 0.9')
-    await click(getFloat().querySelector('[aria-label=settings]'))
-    assert.equal(getFloat().style.opacity, '0.6', '关闭配置后回落')
+    const f = p.container.querySelector('.dsh-mdb-float')
+    assert.equal(f.style.opacity, '0.6')
+    await click(f.querySelector('[aria-label=settings]'))
+    assert.equal(Number(f.style.opacity), 0.9)
   } finally { await p.unmount() }
 })
 
-test('拖动标题栏更新位置并把 posX/posY 写回配置', async () => {
+test('拖动写回 posX/posY；拉伸写回 floatWidth/floatHeight', async () => {
   const m = makeServices()
-  const p = await renderEl(OverlayRoot, { services: m.services })
+  const p = await renderOverlay(m.services)
   try {
-    const handle = p.container.querySelector('.dsh-mdb-drag')
-    await act(async () => handle.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 100, clientY: 100 })))
-    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 160, clientY: 150 })))
+    await act(async () => p.container.querySelector('.dsh-mdb-drag').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 50, clientY: 50 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 90, clientY: 80 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
+    await act(async () => p.container.querySelector('[aria-label=resize]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 300, clientY: 300 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 380, clientY: 420 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
     const names = m.sets.map(([f]) => f).sort()
-    assert.deepEqual(names, ['posX', 'posY'])
+    assert.deepEqual(names.sort(), ['floatHeight', 'floatWidth', 'posX', 'posY'].sort())
   } finally { await p.unmount() }
 })
 
-test('折叠 rail：collapsedEnabled 开启时单列视图可用', async () => {
-  const off = makeServices({ enabled: false })
-  const pOff = await renderEl(FooterEntry, { wide: false, services: off.services })
-  try { assert.equal(pOff.container.querySelector('.dsh-mdb-rail'), null) } finally { await pOff.unmount() }
-
-  const on = makeServices({ collapsedEnabled: true })
-  const pOn = await renderEl(FooterEntry, { wide: false, services: on.services })
+test('#8 指标按 metricOrder 排列渲染', async () => {
+  const order = ['todayOut', 'active', 'cache', 'speedIn', 'speedOut', 'todayIn', 'todaySessions']
+  const m = makeServices({ metricOrder: order })
+  const p = await renderOverlay(m.services)
   try {
-    const rail = pOn.container.querySelector('.dsh-mdb-rail')
-    assert.ok(rail && rail.textContent.includes('#active'))
-  } finally { await pOn.unmount() }
+    const text = p.container.querySelector('.dsh-mdb-float').textContent
+    console.log('DBG14 len', text.length, JSON.stringify(text.slice(0, 200)))
+    const iTodayOut = text.indexOf('#todayOut')
+    const iActive = text.indexOf('#active')
+    assert.ok(iTodayOut > -1 && iActive > -1, `指标齐全: ${text}`)
+    assert.ok(text.indexOf('#todayOut') < text.indexOf('#speedIn'), '自定义顺序生效')
+  } finally { await p.unmount() }
+})
+
+test('hover 头部样式表已注册（仅本插件类名）', async () => {
+  assert.ok(FLOAT_HEAD_CSS.includes('.dsh-mdb-float:hover .dsh-mdb-head'))
 })

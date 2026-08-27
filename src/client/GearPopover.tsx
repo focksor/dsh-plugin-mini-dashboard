@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import type { ClientServices } from './services.ts'
 import {
-  CollapsedToggles,
   Divider,
   ExpandedVisibleToggles,
   GridColumnsRow,
-  OpacityRow,
+  MetricOrderRows,
   REFRESH_CHOICES,
   SelectRow,
   ToggleRow,
+  TransparencyRow,
 } from './fields.tsx'
 
 export interface GearPopoverProps {
@@ -93,23 +93,18 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           ]}
         />
         <ToggleRow
-          label={services.t('includeSubSessions')}
-          checked={cfg.includeSubSessions}
-          writable={writable}
-          onChange={(v) => services.setConfig('includeSubSessions', v)}
-        />
-        <ToggleRow
           label={services.t('cacheSplit')}
           checked={cfg.cacheSplit}
           writable={writable}
           onChange={(v) => services.setConfig('cacheSplit', v)}
         />
         <GridColumnsRow cfg={cfg} services={services} />
-        <OpacityRow cfg={cfg} services={services} />
+        <TransparencyRow cfg={cfg} services={services} />
         <ExpandedVisibleToggles cfg={cfg} services={services} />
         <Divider />
-        <CollapsedToggles cfg={cfg} services={services} />
-        {!writable ? (
+        <div style={{ fontSize: 11, opacity: 0.7 }}>{services.t('metricOrder')}</div>
+        <MetricOrderRows cfg={cfg} services={services} />
+                {!writable ? (
           <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>
         ) : null}
         {writeErr !== null ? (

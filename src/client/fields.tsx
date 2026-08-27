@@ -1,5 +1,5 @@
 import React from 'react'
-import type { MiniDashboardConfig } from '../config.ts'
+import { METRIC_BASE_ORDER, type MiniDashboardConfig } from '../config.ts'
 import type { ClientServices } from './services.ts'
 
 export const REFRESH_CHOICES: MiniDashboardConfig['refreshMs'][] = [1000, 2000, 5000, 10000, 30000]
@@ -72,26 +72,7 @@ export interface FieldProps {
   services: ClientServices
 }
 
-const VISIBLE_KEYS: Array<[keyof MiniDashboardConfig, string]> = [
-  ['activeVisible', 'active'],
-  ['todaySessionsVisible', 'todaySessions'],
-  ['speedInVisible', 'speedIn'],
-  ['speedOutVisible', 'speedOut'],
-  ['todayInVisible', 'todayIn'],
-  ['todayOutVisible', 'todayOut'],
-  ['todayCacheVisible', 'cache'],
-]
-const COLLAPSED_VISIBLE_KEYS: Array<[keyof MiniDashboardConfig, string]> = [
-  ['collapsedActiveVisible', 'active'],
-  ['collapsedTodaySessionsVisible', 'todaySessions'],
-  ['collapsedSpeedInVisible', 'speedIn'],
-  ['collapsedSpeedOutVisible', 'speedOut'],
-  ['collapsedTodayInVisible', 'todayIn'],
-  ['collapsedTodayOutVisible', 'todayOut'],
-  ['collapsedCacheVisible', 'cache'],
-]
-
-/** 每行显示数（网格布局）。 */
+/** 网格每行列数。 */
 export function GridColumnsRow({ cfg, services }: FieldProps): React.ReactElement {
   return (
     <SelectRow
@@ -104,31 +85,101 @@ export function GridColumnsRow({ cfg, services }: FieldProps): React.ReactElemen
   )
 }
 
-/** 悬浮窗透明度（%）；范围下限 60 保证可读性。 */
-export function OpacityRow({ cfg, services }: FieldProps): React.ReactElement {
+/** 悬浮窗透明度：语义=透明程度%，0 不透明、40 最透（滑杆下限保证指标可读）。 */
+export function TransparencyRow({ cfg, services }: FieldProps): React.ReactElement {
   return (
     <label style={rowStyle}>
-      <span>{services.t('opacity')}</span>
+      <span>{services.t('transparency')}</span>
       <input
         type="range"
-        min={60}
-        max={100}
+        min={0}
+        max={40}
         step={5}
-        value={cfg.floatOpacity}
+        value={cfg.floatTransparency}
         disabled={!services.configWritable}
-        onChange={(e) => services.setConfig('floatOpacity', Number(e.target.value))}
-        style={{ width: 110 }}
+        onChange={(e) => services.setConfig('floatTransparency', Number(e.target.value))}
+        style={{ flex: 1 }}
       />
-      <span style={{ fontVariantNumeric: 'tabular-nums', width: 32, textAlign: 'right' }}>{cfg.floatOpacity}%</span>
+      <span style={{ fontVariantNumeric: 'tabular-nums', width: 32, textAlign: 'right' }}>{cfg.floatTransparency}%</span>
     </label>
+  )
+}
+
+/** 指标排列：上下移动整组覆盖写回。 */
+export function MetricOrderRows({ cfg, services }: FieldProps): React.ReactElement {
+  const order = (cfg.metricOrder?.length ? cfg.metricOrder : METRIC_BASE_ORDER).filter(
+    (id, i, arr) => arr.indexOf(id) === i,
+  )
+  const LABELS: Record<string, string> = {
+    active: services.t('active'),
+    todaySessions: services.t('todaySessions'),
+    speedIn: services.t('speedIn'),
+    speedOut: services.t('speedOut'),
+    todayIn: services.t('todayIn'),
+    todayOut: services.t('todayOut'),
+    cache: services.t('cache'),
+  }
+  const move = (index: number, delta: -1 | 1): void => {
+    const next = [...order]
+    const target = index + delta
+    if (target < 0 || target >= next.length) return
+    ;[next[index], next[target]] = [next[target], next[index]]
+    services.setConfig('metricOrder', next)
+  }
+  const rowSt: React.CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    fontSize: 11,
+    gap: 8,
+  }
+  return (
+    <>
+      {order.map((id, index) => (
+        <div key={id} style={rowSt}>
+          <span style={{ opacity: 0.8 }}>{LABELS[id] ?? id}</span>
+          <span style={{ display: 'flex', gap: 2 }}>
+            <button
+              type="button"
+              aria-label={`up-${id}`}
+              disabled={index === 0 || !services.configWritable}
+              onClick={(e) => { e.stopPropagation(); move(index, -1) }}
+              style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 10 }}
+            >▲</button>
+            <button
+              type="button"
+              aria-label={`down-${id}`}
+              disabled={index === order.length - 1 || !services.configWritable}
+              onClick={(e) => { e.stopPropagation(); move(index, 1) }}
+              style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 10 }}
+            >▼</button>
+          </span>
+        </div>
+      ))}
+    </>
+  )
+}
+
+export function Divider(): React.ReactElement {
+  return (
+    <div style={{ borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)', margin: '2px 0' }} />
   )
 }
 
 /** 展开态七项显隐。 */
 export function ExpandedVisibleToggles({ cfg, services }: FieldProps): React.ReactElement {
+  const KEYS: Array<[keyof MiniDashboardConfig, string]> = [
+    ['activeVisible', 'active'],
+    ['todaySessionsVisible', 'todaySessions'],
+    ['speedInVisible', 'speedIn'],
+    ['speedOutVisible', 'speedOut'],
+    ['todayInVisible', 'todayIn'],
+    ['todayOutVisible', 'todayOut'],
+    ['todayCacheVisible', 'cache'],
+  ]
   return (
     <>
-      {VISIBLE_KEYS.map(([key, labelKey]) => (
+      {KEYS.map(([key, labelKey]) => (
         <ToggleRow
           key={key}
           label={`${services.t('show')} · ${services.t(labelKey)}`}
@@ -138,34 +189,5 @@ export function ExpandedVisibleToggles({ cfg, services }: FieldProps): React.Rea
         />
       ))}
     </>
-  )
-}
-
-/** 折叠态主开关与显隐组。 */
-export function CollapsedToggles({ cfg, services }: FieldProps): React.ReactElement {
-  return (
-    <>
-      <ToggleRow
-        label={services.t('collapsedMaster')}
-        checked={cfg.collapsedEnabled}
-        writable={services.configWritable}
-        onChange={(v) => services.setConfig('collapsedEnabled', v)}
-      />
-      {COLLAPSED_VISIBLE_KEYS.map(([key, labelKey]) => (
-        <ToggleRow
-          key={key}
-          label={`　· ${services.t(labelKey)}`}
-          checked={Boolean(cfg[key])}
-          writable={services.configWritable}
-          onChange={(v) => services.setConfig(key, v)}
-        />
-      ))}
-    </>
-  )
-}
-
-export function Divider(): React.ReactElement {
-  return (
-    <div style={{ borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)', margin: '2px 0' }} />
   )
 }

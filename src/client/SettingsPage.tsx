@@ -1,14 +1,15 @@
 import React from 'react'
+import { showFloatWindow } from './OverlayRoot.tsx'
 import type { ClientServices } from './services.ts'
 import {
-  CollapsedToggles,
   Divider,
   ExpandedVisibleToggles,
   GridColumnsRow,
-  OpacityRow,
+  MetricOrderRows,
   REFRESH_CHOICES,
   SelectRow,
   ToggleRow,
+  TransparencyRow,
 } from './fields.tsx'
 
 export interface SettingsPageProps {
@@ -33,6 +34,22 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         writable={writable}
         onChange={(v) => services.setConfig('enabled', v)}
       />
+      <button
+        type="button"
+        onClick={() => showFloatWindow()}
+        style={{
+          alignSelf: 'flex-start',
+          border: '1px solid color-mix(in srgb, currentColor 25%, transparent)',
+          background: 'transparent',
+          color: 'inherit',
+          borderRadius: 6,
+          fontSize: 11,
+          padding: '3px 10px',
+          cursor: 'pointer',
+        }}
+      >
+        {services.t('openFloat')}
+      </button>
       <SelectRow
         label={services.t('layout')}
         value={cfg.layout}
@@ -62,23 +79,18 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         ]}
       />
       <ToggleRow
-        label={services.t('includeSubSessions')}
-        checked={cfg.includeSubSessions}
-        writable={writable}
-        onChange={(v) => services.setConfig('includeSubSessions', v)}
-      />
-      <ToggleRow
         label={services.t('cacheSplit')}
         checked={cfg.cacheSplit}
         writable={writable}
         onChange={(v) => services.setConfig('cacheSplit', v)}
       />
       <GridColumnsRow cfg={cfg} services={services} />
-      <OpacityRow cfg={cfg} services={services} />
+      <TransparencyRow cfg={cfg} services={services} />
       <ExpandedVisibleToggles cfg={cfg} services={services} />
       <Divider />
-      <CollapsedToggles cfg={cfg} services={services} />
-      {!writable ? (
+      <div style={{ fontSize: 11, opacity: 0.7 }}>{services.t('metricOrder')}</div>
+      <MetricOrderRows cfg={cfg} services={services} />
+                {!writable ? (
         <div style={{ opacity: 0.7, fontSize: 11 }}>{services.t('configUnavailable')}</div>
       ) : null}
       <div style={{ opacity: 0.6, fontSize: 11 }}>{services.t('configHint')}</div>
