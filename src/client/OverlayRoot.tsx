@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { CONFIG_DEFAULTS } from '../config.ts'
+import type { MiniDashboardConfig } from '../config.ts'
 import {
   CHARS_PER_TOKEN,
   SpeedWindow,
@@ -11,6 +12,8 @@ import {
   type DashView,
   type RowLike,
 } from '../core/stats.ts'
+import { TrendBuffer, viewSample } from '../core/trend.ts'
+import { clampFloatSize, clampPosToViewport } from '../core/position.ts'
 import type { ClientServices } from './services.ts'
 import { CompactLayout, DetailLayout, GridLayout } from './layouts.tsx'
 import { GearPopover } from './GearPopover.tsx'
@@ -19,6 +22,18 @@ const EMPTY_LIST: { ids: readonly string[]; byId: Record<string, RowLike>; curre
   ids: [],
   byId: {},
   current: undefined,
+}
+
+// sessions 缺失时的零视图：趋势采样挂在常驻钩子上，需要在无数据期也产出合法样本。
+const EMPTY_VIEW: DashView = {
+  activeCount: 0,
+  todayCount: 0,
+  todayIn: 0,
+  todayOut: 0,
+  todayCacheRead: 0,
+  todayCacheWrite: 0,
+  speedIn: 0,
+  speedOut: 0,
 }
 
 function clamp(n: number, lo: number, hi: number): number {
@@ -35,10 +50,11 @@ interface FreeSize {
   h: number | null
 }
 
-/** 共享数据钩子：快照订阅 + 刷新节拍 + 速度采样 → 视图与配置。 */
+/** 共享数据钩子：刷新节拍（含速度采样）→ 视图、配置与趋势缓冲。 */
 export function useDashboardView(services: ClientServices): {
   view: DashView
   cfgSafe: ReturnType<ClientServices['getConfig']>
+  trends: TrendBuffer
 } {
   const sessions = services.sessions
   const cfgSafe = useSyncExternalStore(
@@ -46,14 +62,11 @@ export function useDashboardView(services: ClientServices): {
     () => services.getConfig(),
     () => CONFIG_DEFAULTS,
   )
-  const listSnapshot = useSyncExternalStore(
-    useCallback(
-      (cb: () => void) => (sessions === undefined ? () => {} : sessions.list.subscribe(cb)),
-      [sessions],
-    ),
-    () => (sessions === undefined ? EMPTY_LIST : sessions.list.getSnapshot()),
-    () => EMPTY_LIST,
-  )
+  // 会话列表是推送数据源：宿主每收到一条消息帧就 notify 订阅者。设计契约要求
+  // 「React 以 refreshMs 为节拍重渲染；间隔只影响渲染节流与速度采样平滑度」，
+  // 因此列表订阅绝不进 React 状态 —— 否则悬浮窗速度会随消息帧高频抖动。
+  // 这里只在渲染期直读最新快照，重渲染一律由下方节拍 interval 驱动。
+  const list = sessions === undefined ? EMPTY_LIST : sessions.list.getSnapshot()
   const [, setTick] = useState(0)
   const speedRef = useRef<SpeedWindow | null>(null)
   /** 流式估算窗口：provider usage 在请求结束才到达，思考/生成期间用客户端可见的
@@ -61,6 +74,11 @@ export function useDashboardView(services: ClientServices): {
   const streamSpeedRef = useRef<SpeedWindow | null>(null)
   const streamMeterRef = useRef<StreamPaceMeter | null>(null)
   if (streamMeterRef.current === null) streamMeterRef.current = new StreamPaceMeter()
+  // 趋势序列缓冲：仅内存；跨 bundle 按结构使用
+  const bufRef = useRef<TrendBuffer | null>(null)
+  if (bufRef.current === null) bufRef.current = new TrendBuffer()
+  const lastPushAtRef = useRef(Number.NEGATIVE_INFINITY)
+  const latestViewRef = useRef<DashView | null>(null)
   const lastWindowMs = useRef<number>(-1)
   const wantWindowMs = (): number => (cfgSafe.speedIncludeReasoning ? 10_000 : 30_000)
   const includeReasoningRef = useRef(cfgSafe.speedIncludeReasoning)
@@ -75,41 +93,62 @@ export function useDashboardView(services: ClientServices): {
   const scopeKeyRef = useRef('')
   const liveSidRef = useRef<string | undefined>(undefined)
 
-  useEffect(() => {
-    if (!cfgSafe.enabled) return () => {}
-    return services.interval(() => setTick((x) => x + 1), cfgSafe.refreshMs)
-  }, [services, cfgSafe.enabled, cfgSafe.refreshMs])
+  /** 节拍闸门：只有 interval 到点的渲染才允许采样。配置变更等节拍外
+   *  渲染照常进行（吸收新样式），但不往速度窗口注入样本。 */
+  const beatDueRef = useRef(true)
 
   useEffect(() => {
+    if (!cfgSafe.enabled) return () => {}
+    return services.interval(() => {
+      beatDueRef.current = true
+      setTick((x) => x + 1)
+    }, cfgSafe.refreshMs)
+  }, [services, cfgSafe.enabled, cfgSafe.refreshMs])
+
+  // 速度采样在渲染体内同步完成（先推样本、后组视图）：若放进提交后的
+  // effect，本拍增量要到下一拍才可见，速度显示永远滞后一个刷新周期。
+  // 契约：每个刷新 tick 恰好推一次；挂载首拍先立基线。
+  if (cfgSafe.enabled && sessions !== undefined && beatDueRef.current) {
+    beatDueRef.current = false
     const speed = speedRef.current
-    if (speed === null || !cfgSafe.enabled || sessions === undefined) return
-    const scopeKey = `${cfgSafe.speedScope}:${listSnapshot.current ?? ''}`
-    if (scopeKeyRef.current !== scopeKey) {
-      speed.reset()
-      scopeKeyRef.current = scopeKey
+    if (speed !== null) {
+      const scopeKey = `${cfgSafe.speedScope}:${list.current ?? ''}`
+      if (scopeKeyRef.current !== scopeKey) {
+        speed.reset()
+        scopeKeyRef.current = scopeKey
+      }
+      const all = Object.values(list.byId)
+      let scoped = visibleRows(all)
+      if (cfgSafe.speedScope === 'current' && list.current !== undefined) {
+        scoped = visibleRows(all.filter((row) => row.id === list.current))
+      }
+      const cum = cumulativeTotals(scoped)
+      speed.push(Date.now(), cum.inTotal, cum.outTotal)
+      // 流式窗口与主窗口同节拍补采样：驱动空闲衰减与估算刷新（无增量时速率归零）
+      const streamSpeed = streamSpeedRef.current
+      const meter = streamMeterRef.current
+      if (streamSpeed !== null && meter !== null) {
+        const partial = services.getLivePartial?.(list.current) ?? null
+        streamSpeed.push(Date.now(), 0, meter.observe(streamChars(partial, includeReasoningRef.current)))
+      }
     }
-    const all = Object.values(listSnapshot.byId)
-    let scoped = visibleRows(all)
-    if (cfgSafe.speedScope === 'current' && listSnapshot.current !== undefined) {
-      scoped = visibleRows(all.filter((row) => row.id === listSnapshot.current))
+
+    // 趋势采样：跟随渲染节拍、严格按 refreshMs 节流（节拍间的快照噪声渲染不采样）；总开关停用时暂停。
+    // 首拍必采样（lastPushAtRef 起于 -Infinity）；此处 view 尚未组出，取上一拍已记录的最新视图
+    // （首拍退化为 EMPTY_VIEW），对趋势线而言一拍滞后不可见。
+    const tNow = Date.now()
+    if (cfgSafe.enabled && sessions !== undefined && tNow - lastPushAtRef.current >= cfgSafe.refreshMs) {
+      lastPushAtRef.current = tNow
+      bufRef.current?.push(tNow, viewSample(latestViewRef.current ?? EMPTY_VIEW))
     }
-    const cum = cumulativeTotals(scoped)
-    speed.push(Date.now(), cum.inTotal, cum.outTotal)
-    // 流式窗口与主窗口同节拍补采样：驱动空闲衰减与估算刷新（无增量时速率归零）
-    const streamSpeed = streamSpeedRef.current
-    const meter = streamMeterRef.current
-    if (streamSpeed !== null && meter !== null) {
-      const partial = services.getLivePartial?.(listSnapshot.current) ?? null
-      streamSpeed.push(Date.now(), 0, meter.observe(streamChars(partial, includeReasoningRef.current)))
-    }
-  })
+  }
 
   // 实时流订阅：chunk 到达即采样（只写 refs 不触发渲染；重渲染由刷新节拍驱动）
   useEffect(() => {
     if (!cfgSafe.enabled) return undefined
     const subscribeLive = services.subscribeLive
     if (typeof subscribeLive !== 'function') return undefined
-    const sid = listSnapshot.current
+    const sid = list.current
     if (liveSidRef.current !== sid) {
       liveSidRef.current = sid
       streamMeterRef.current?.reset()
@@ -124,23 +163,25 @@ export function useDashboardView(services: ClientServices): {
     }
     sample()
     return subscribeLive.call(services, sid, sample)
-  }, [services, cfgSafe.enabled, listSnapshot.current])
+  }, [services, cfgSafe.enabled, list.current])
 
   // 输出速度取双通道较大者：思考/生成中来自流式估算，步进爆发来自 provider 口径差分
   const rates = speedRef.current.rates()
   const estOutPerSec = (streamSpeedRef.current?.rates().outPerSec ?? 0) / CHARS_PER_TOKEN
   const view = buildView(
-    visibleRows(Object.values(listSnapshot.byId)),
+    visibleRows(Object.values(list.byId)),
     { inPerSec: rates.inPerSec, outPerSec: Math.max(rates.outPerSec, estOutPerSec) },
     Date.now(),
   )
-  return { view, cfgSafe }
+  latestViewRef.current = view
+  return { view, cfgSafe, trends: bufRef.current! }
 }
 
-function layoutBody(view: DashView, cfg: ReturnType<ClientServices['getConfig']>, services: ClientServices): React.ReactElement {
-  if (cfg.layout === 'compact') return <CompactLayout view={view} cfg={cfg} t={services.t} />
-  if (cfg.layout === 'detail') return <DetailLayout view={view} cfg={cfg} t={services.t} />
-  return <GridLayout view={view} cfg={cfg} t={services.t} />
+function layoutBody(view: DashView, cfg: MiniDashboardConfig, services: ClientServices, buf?: TrendBuffer): React.ReactElement {
+  const t = services.t
+  if (cfg.layout === 'compact') return <CompactLayout view={view} cfg={cfg} t={t} />
+  if (cfg.layout === 'detail') return <DetailLayout view={view} cfg={cfg} t={t} buf={buf} />
+  return <GridLayout view={view} cfg={cfg} t={t} buf={buf} />
 }
 
 /** 跨组件（设置页 ↔ 悬浮窗）共享的浮层开关。 */
@@ -167,7 +208,7 @@ export function showFloatWindow(): void {
  * 标题栏为独立徽标（绝对定位悬于卡外），隐藏时不占据任何布局高度。
  */
 export function OverlayRoot({ services }: { services: ClientServices }): React.ReactElement | null {
-  const { view, cfgSafe } = useDashboardView(services)
+  const { view, cfgSafe, trends } = useDashboardView(services)
   const open = useSyncExternalStore(
     useCallback((cb: () => void) => floatOpenStore.subscribe(cb), []),
     () => floatOpenStore.open,
@@ -175,7 +216,7 @@ export function OverlayRoot({ services }: { services: ClientServices }): React.R
   )
 
   if (!cfgSafe.enabled || !open) return null
-  return <FloatWindow services={services} view={view} cfgSafe={cfgSafe} onClose={() => floatOpenStore.set(false)} />
+  return <FloatWindow services={services} view={view} cfgSafe={cfgSafe} trends={trends} onClose={() => floatOpenStore.set(false)} />
 }
 
 /** 悬浮窗本体：玻璃层 + 指标内容卡（独立盒子）+ 独立标题徽标 + 自绘三向拉伸。 */
@@ -183,15 +224,29 @@ export function FloatWindow({
   services,
   view,
   cfgSafe,
+  trends,
   onClose,
 }: {
   services: ClientServices
   view: DashView
   cfgSafe: ReturnType<ClientServices['getConfig']>
+  trends: TrendBuffer
   onClose: () => void
 }): React.ReactElement {
   const [pos, setPos] = useState<FreePos | null>(
-    cfgSafe.posX >= 0 && cfgSafe.posY >= 0 ? { x: cfgSafe.posX, y: cfgSafe.posY } : null,
+    cfgSafe.posX >= 0 && cfgSafe.posY >= 0
+      ? // 持久坐标是「所有 dsh web 窗口共享」的绝对像素；挂载时先在当前视口内
+        // 夹取，否则小窗口恢复大窗口拖出的坐标会整窗落在视口外。
+        clampPosToViewport(
+          { x: cfgSafe.posX, y: cfgSafe.posY },
+          {
+            w: cfgSafe.floatWidth >= 200 ? cfgSafe.floatWidth : 240,
+            h: cfgSafe.floatHeight >= 120 ? cfgSafe.floatHeight : null,
+            fallbackH: 160,
+          },
+          { w: window.innerWidth, h: window.innerHeight },
+        )
+      : null,
   )
   const initW = cfgSafe.floatWidth >= 200 ? cfgSafe.floatWidth : 240
   const initH = cfgSafe.floatHeight >= 120 ? cfgSafe.floatHeight : null
@@ -210,6 +265,10 @@ export function FloatWindow({
   const handleXRef = useRef<HTMLDivElement | null>(null)
   const handleXYRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ px: number; py: number; moved: boolean } | null>(null)
+  /** 共享几何的本地标记：seeded=已吸收过持久坐标；touched=本窗口用户交互过，
+   * 此后外部窗口写入的坐标不再影响本页（杜绝「别的窗口拖，这边跟着跳」）。 */
+  const geometrySeededRef = useRef(false)
+  const geometryTouchedRef = useRef(false)
 
   /** 拖动移动整窗；按钮目标不参与。纯点击（无位移）释放时回滚锚定，
    * 杜绝「点击突变」；有位移则正常跟随并持久化（含吸附）。 */
@@ -218,10 +277,15 @@ export function FloatWindow({
     if (tgt !== null && typeof tgt.closest === 'function' && tgt.closest('button') !== null) return
     e.preventDefault()
     e.stopPropagation()
+    geometryTouchedRef.current = true
 
-    const rect = ref.current?.getBoundingClientRect()
-    const base = pos ?? { x: rect?.left ?? window.innerWidth - 260, y: rect?.top ?? 140 }
-    const restore = pos
+    // 手柄监听仅挂载时绑定一次：此处若读渲染闭包的 state，只会拿到首帧快照，
+    // 第二次按下就会把窗口瞬移回旧锚点（「点击/拖拽突变到特定位置」的根因）。
+    // 按压基准与纯点击回滚一律取实时 posRef。
+    const anchored = posRef.current
+    const rect = anchored === null ? ref.current?.getBoundingClientRect() : undefined
+    const base = anchored ?? { x: rect?.left ?? window.innerWidth - 260, y: rect?.top ?? 140 }
+    const restore = anchored
     dragRef.current = { px: e.clientX, py: e.clientY, moved: false }
     posRef.current = base
     setPos(base)
@@ -252,7 +316,7 @@ export function FloatWindow({
           // 从未有过像素锚定（首次交互就是纯点击）：恢复右/下锚定等价物由
           // style.pos===null 天然成立，这里清空即可
           posRef.current = null
-          setPos(null as unknown as FreePos)
+          setPos(null)
         }
         return
       }
@@ -260,8 +324,8 @@ export function FloatWindow({
       let latest = posRef.current
       if (latest !== null && cfgNow.snapToEdge) {
         const th = clamp(cfgNow.snapThreshold, 4, 120)
-        const wPx = ref.current?.offsetWidth ?? size.w
-        const hPx = ref.current?.offsetHeight ?? (size.h ?? 160)
+        const wPx = ref.current?.offsetWidth || sizeRef.current.w
+        const hPx = ref.current?.offsetHeight || (sizeRef.current.h ?? 160)
         const maxX = window.innerWidth - wPx
         const maxY = window.innerHeight - hPx
         const snapped: FreePos = { x: latest.x, y: latest.y }
@@ -288,11 +352,14 @@ export function FloatWindow({
     (e: React.MouseEvent): void => {
       e.preventDefault()
       e.stopPropagation()
+      geometryTouchedRef.current = true
+      // 拉伸手柄同样是挂载期一次性绑定：起点尺寸必须取实时 sizeRef，
+      // 否则第二次拉伸会从首帧宽高重新起算导致尺寸突变（与拖拽跳位同根因）。
       const start = {
         mx: e.clientX,
         my: e.clientY,
-        w: size.w,
-        h: size.h ?? Math.max(sizeRef.current.h ?? 160, 160),
+        w: sizeRef.current.w,
+        h: sizeRef.current.h ?? 160,
       }
       let moved = false
 
@@ -320,6 +387,49 @@ export function FloatWindow({
       window.addEventListener('mousemove', onMove)
       window.addEventListener('mouseup', onUp)
     }
+
+  // —— 共享持久几何的本地吸收与视口夹取（多窗口一致性）——
+  // 配置晚到（快速启动页）：挂载时还是默认值，持久坐标随后才到达 → 在用户交互
+  // 前吸收一次；所有夹取只改视觉状态，绝不静默写回全局配置。
+  useEffect(() => {
+    if (geometrySeededRef.current || geometryTouchedRef.current) return
+    const { posX, posY, floatWidth, floatHeight } = cfgSafe
+    if (!(posX >= 0 && posY >= 0)) return
+    geometrySeededRef.current = true
+    const vp = { w: window.innerWidth, h: window.innerHeight }
+    const nextSize = clampFloatSize(
+      { w: floatWidth >= 200 ? floatWidth : 240, h: floatHeight >= 120 ? floatHeight : null },
+      vp,
+    )
+    setSizeBoth(nextSize)
+    const nextPos = clampPosToViewport({ x: posX, y: posY }, { ...nextSize, fallbackH: 160 }, vp)
+    posRef.current = nextPos
+    setPos(nextPos)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfgSafe.posX, cfgSafe.posY, cfgSafe.floatWidth, cfgSafe.floatHeight])
+
+  // 窗口尺寸变化：把已有像素锚定与尺寸重新收进新视口（右/下 CSS 锚定天然安全）。
+  useEffect(() => {
+    const onWinResize = (): void => {
+      const vp = { w: window.innerWidth, h: window.innerHeight }
+      const cur = sizeRef.current
+      const next = clampFloatSize(cur, vp)
+      if (next.w !== cur.w || next.h !== cur.h) setSizeBoth(next)
+      const anchored = posRef.current
+      if (anchored === null) return
+      const nextPos = clampPosToViewport(
+        anchored,
+        { w: ref.current?.offsetWidth || next.w, h: ref.current?.offsetHeight || (next.h ?? 160) },
+        vp,
+      )
+      if (nextPos.x !== anchored.x || nextPos.y !== anchored.y) {
+        posRef.current = nextPos
+        setPos(nextPos)
+      }
+    }
+    window.addEventListener('resize', onWinResize)
+    return () => window.removeEventListener('resize', onWinResize)
+  }, [])
 
   // 手柄与标题徽标统一原生直绑（跨环境一致性；按钮目标已在 startDrag 内排除）
   useEffect(() => {
@@ -409,7 +519,7 @@ export function FloatWindow({
           opacity: contentOpacity,
         }}
       >
-        <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>{layoutBody(view, cfgSafe, services)}</div>
+        <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>{layoutBody(view, cfgSafe, services, trends)}</div>
       </div>
       {/* 独立标题徽标：拖动移动、⚙ 配置、× 关闭；hover 浮现不占高度 */}
       <div

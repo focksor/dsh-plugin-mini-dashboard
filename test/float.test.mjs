@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 
@@ -34,7 +34,11 @@ function makeServices(overrides = {}) {
   const sets = []
   const intervals = []
   const writeErrorBox = { current: null }
-  const listSnapshot = { ids: Object.keys(rows), byId: rows, current: 's1' }
+  // 会话列表夹具：行可变 + 可分发「消息帧到达」通知（宿主 handleMuxEnvelope 对
+  // session/projection、activity 等帧 markDirty 的客户端可见效果）。
+  // 快照引用必须稳定到下次变更（与宿主 listSnapshotCache 同语义），否则 uSES 会抖死。
+  const listListeners = new Set()
+  let listSnapshot = { ids: Object.keys(rows), byId: rows, current: 's1' }
   // 实时流夹具：partial 可变，notify 模拟 chunk 到达
   const liveListeners = new Set()
   let livePartial = null
@@ -49,6 +53,13 @@ function makeServices(overrides = {}) {
       writeErrorBox.current = msg
       for (const l of writeErrorListeners) l()
     },
+    /** 模拟一条用量帧：累计 token 跳升后按宿主节奏 notify 列表订阅者。 */
+    pushTokenFrame(sid, patch) {
+      const row = rows[sid]
+      rows[sid] = { ...row, projectionValues: { tokenUsage: { ...row.projectionValues?.tokenUsage, ...patch } } }
+      listSnapshot = { ids: Object.keys(rows), byId: rows, current: 's1' }
+      for (const l of [...listListeners]) l()
+    },
     setPartial(next) {
       livePartial = next
       for (const l of [...liveListeners]) l()
@@ -58,7 +69,12 @@ function makeServices(overrides = {}) {
     },
     services: {
       writeErrorBox,
-      sessions: { list: { getSnapshot: () => listSnapshot, subscribe: () => () => {} } },
+      sessions: {
+        list: {
+          getSnapshot: () => listSnapshot,
+          subscribe: (fn) => { listListeners.add(fn); return () => listListeners.delete(fn) },
+        },
+      },
       getLivePartial: (_sid) => livePartial,
       subscribeLive: (_sid, cb) => {
         liveListeners.add(cb)
@@ -280,4 +296,207 @@ test('#2 点击齿轮不劫持为拖动（无 posX 写回）', async () => {
     assert.ok(!m.sets.some(([f]) => f === 'posX' || f === 'posY'), JSON.stringify(m.sets))
     assert.ok(p.container.querySelector('.dsh-mdb-popover'), '设置浮层正常打开')
   } finally { await p.unmount() }
+})
+
+// ---------- 回归：标题行二次交互跳位（拖拽/纯点击均突变到挂载时位置） ----------
+
+function dragHarness(p) {
+  const f = () => p.container.querySelector('.dsh-mdb-float')
+  const head = () => f().querySelector('.dsh-mdb-drag')
+  return {
+    f,
+    async down(x, y) {
+      await act(async () => head().dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: x, clientY: y })))
+    },
+    async move(x, y) {
+      await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: x, clientY: y })))
+    },
+    async up() {
+      await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
+    },
+  }
+}
+
+test('回归：纯点击标题行（同一会话第二次交互）窗口不得跳回挂载位置', async () => {
+  const m = makeServices({ posX: 100, posY: 100, snapToEdge: false })
+  const p = await renderOverlay(m.services)
+  try {
+    const d = dragHarness(p)
+    assert.equal(d.f().style.left, '100px', '初始按配置锚定')
+    assert.equal(d.f().style.top, '100px')
+    // 第一次拖拽：(100,100) + (+60,-50) → (160,50)
+    await d.down(200, 200)
+    await d.move(260, 150)
+    await d.up()
+    assert.equal(d.f().style.left, '160px', `首次拖拽后 left=${d.f().style.left}`)
+    assert.equal(d.f().style.top, '50px')
+    // 纯点击标题行（无位移）：按下瞬间与释放后都必须保持 (160,50)
+    await d.down(200, 200)
+    assert.equal(d.f().style.left, '160px', `mousedown 瞬间不得跳位, got ${d.f().style.left}`)
+    assert.equal(d.f().style.top, '50px')
+    await d.up()
+    assert.equal(d.f().style.left, '160px', '释放后仍应保持原位')
+    assert.equal(d.f().style.top, '50px')
+  } finally { await p.unmount() }
+})
+
+test('回归：连续第二次拖拽应从当前位置继续跟随，不跳回挂载位置', async () => {
+  const m = makeServices({ posX: 100, posY: 100, snapToEdge: false })
+  const p = await renderOverlay(m.services)
+  try {
+    const d = dragHarness(p)
+    // 第一次拖拽 → (160,50)
+    await d.down(200, 200)
+    await d.move(260, 150)
+    await d.up()
+    assert.equal(d.f().style.left, '160px')
+    // 第二次拖拽：指针从 (300,300) 移到 (320,320)，基准必须是当前位置 (160,50) → (180,70)
+    await d.down(300, 300)
+    assert.equal(d.f().style.left, '160px', '按下瞬间不得先跳回 (100,100)')
+    await d.move(320, 320)
+    await d.up()
+    assert.equal(d.f().style.left, '180px', `第二次拖拽终点 left=${d.f().style.left}`)
+    assert.equal(d.f().style.top, '70px', `第二次拖拽终点 top=${d.f().style.top}`)
+  } finally { await p.unmount() }
+})
+
+test('回归：第二次右缘拉伸应从当前宽度继续，不跳回挂载宽度', async () => {
+  const m = makeServices()
+  const p = await renderOverlay(m.services)
+  try {
+    const fx = () => p.container.querySelector('[aria-label="resize-x"]')
+    const grab = (x) => act(async () => fx().dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: x, clientY: 100 })))
+    const move = (x) => act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: x, clientY: 100 })))
+    const up = () => act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
+    const w = () => parseFloat(p.container.querySelector('.dsh-mdb-float').style.width)
+    // 第一次：240 + 60 → 300
+    await grab(500); await move(560); await up()
+    assert.equal(w(), 300, `首次拉伸后宽 ${w()}`)
+    // 第二次：从当前 300 继续 +40 → 340
+    await grab(560); await move(600); await up()
+    assert.equal(w(), 340, `第二次拉伸应在 300 基础上 +40, got ${w()}`)
+  } finally { await p.unmount() }
+})
+
+// ---------- 回归：多窗口共享持久坐标必须在每个窗口视口内可见 ----------
+// 真实事故：大窗口把悬浮窗拖到 (1682,714)，坐标写进全局 settings；
+// 另一个更小的 dsh web 窗口恢复同一绝对坐标 → 完全落在视口外，看起来「没有显示」。
+
+function setViewport(w, h) {
+  Object.defineProperty(window, 'innerWidth', { value: w, configurable: true })
+  Object.defineProperty(window, 'innerHeight', { value: h, configurable: true })
+}
+
+test('#M 挂载即恢复越界持久坐标时夹回当前视口内', async () => {
+  setViewport(1024, 768)
+  const m = makeServices({ posX: 1682, posY: 714, floatWidth: 200, floatHeight: 192 })
+  const p = await renderOverlay(m.services)
+  try {
+    const f = p.container.querySelector('.dsh-mdb-float')
+    assert.equal(f.style.left, `${1024 - 200 - 8}px`, `left=${f.style.left}`)
+    assert.equal(f.style.top, `${768 - 192 - 8}px`, `top=${f.style.top}`)
+    // 本地视觉夹取不得写回全局配置
+    assert.ok(!m.sets.some(([fl]) => fl === 'posX' || fl === 'posY' || fl === 'floatWidth'), JSON.stringify(m.sets))
+  } finally { await p.unmount(); setViewport(1024, 768) }
+})
+
+test('#M 配置晚到时吸收持久坐标并夹回视口（快速启动页不再丢失恢复位置）', async () => {
+  setViewport(1024, 768)
+  const m = makeServices()
+  const p = await renderOverlay(m.services)
+  try {
+    assert.equal(p.container.querySelector('.dsh-mdb-float').style.right, '24px', '配置未到前右下自动放置')
+    await act(async () => m.setValue({ ...m.services.getConfig(), posX: 1682, posY: 714, floatWidth: 220, floatHeight: 180 }))
+    const f = p.container.querySelector('.dsh-mdb-float')
+    assert.equal(f.style.right, '', '吸收后切换为像素锚定')
+    assert.equal(f.style.left, `${1024 - 220 - 8}px`, `left=${f.style.left}`)
+    assert.equal(f.style.top, `${768 - 180 - 8}px`, `top=${f.style.top}`)
+    assert.ok(!m.sets.some(([fl]) => fl === 'posX' || fl === 'floatWidth'), JSON.stringify(m.sets))
+  } finally { await p.unmount(); setViewport(1024, 768) }
+})
+
+test('#M 用户拖动过后不再吸收其他窗口写入的坐标', async () => {
+  setViewport(1024, 768)
+  const m = makeServices({ snapToEdge: false })
+  const p = await renderOverlay(m.services)
+  try {
+    const d = (() => {
+      const head = () => p.container.querySelector('.dsh-mdb-drag')
+      return {
+        async down(x, y) { await act(async () => head().dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: x, clientY: y }))) },
+        async move(x, y) { await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: x, clientY: y }))) },
+        async up() { await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {}))) },
+      }
+    })()
+    await d.down(200, 200)
+    await d.move(260, 150)
+    await d.up()
+    const before = p.container.querySelector('.dsh-mdb-float').style.left
+    await act(async () => m.setValue({ ...m.services.getConfig(), posX: 10, posY: 10 }))
+    assert.equal(p.container.querySelector('.dsh-mdb-float').style.left, before, '交互后的本地位置不被覆盖')
+  } finally { await p.unmount(); setViewport(1024, 768) }
+})
+
+test('#M 窗口 resize 后悬浮窗重新收进新视口且不写回配置', async () => {
+  setViewport(1400, 900)
+  const m = makeServices({ posX: 1000, posY: 300, floatWidth: 200, floatHeight: 160 })
+  const p = await renderOverlay(m.services)
+  try {
+    assert.equal(p.container.querySelector('.dsh-mdb-float').style.left, '1000px')
+    setViewport(800, 600)
+    await act(async () => window.dispatchEvent(new window.Event('resize')))
+    const f = p.container.querySelector('.dsh-mdb-float')
+    assert.equal(f.style.left, `${800 - 200 - 8}px`, `left=${f.style.left}`)
+    assert.equal(f.style.top, '300px', `top=${f.style.top}（仍在视口内则保持不动）`)
+    assert.ok(!m.sets.some(([fl]) => fl === 'posX' || fl === 'posY'), JSON.stringify(m.sets))
+  } finally { await p.unmount(); setViewport(1024, 768) }
+})
+
+// ---------- 回归：速度显示只随刷新节拍变化，不被消息帧推着刷新 ----------
+
+test('#10 消息帧到达不改悬浮窗显示；节拍到点才吸收新速率', async () => {
+  const m = makeServices()
+  const p = await renderOverlay(m.services)
+  try {
+    // 渲染探针：MutationObserver 只认「真实的 DOM 写入」（重渲染且输出变化才计）
+    let domWrites = 0
+    const mo = new p.container.ownerDocument.defaultView.MutationObserver(() => { domWrites++ })
+    mo.observe(p.container.querySelector('.dsh-mdb-content'), { subtree: true, childList: true, characterData: true })
+    // 静止基线：空转一个节拍，速率归零
+    await act(async () => m.tick())
+    const frozen = speedOutValue(p.container)
+    assert.ok(frozen !== null)
+    domWrites = 0
+    // 连续多条消息帧（模拟流式输出期间的高频帧）：累计用量逐帧跳升 +
+    // 宿主逐帧 notify 列表订阅者；每条间隔一个真实渲染回合。
+    for (const out of [22_000, 37_000, 52_000]) {
+      await act(async () => m.pushTokenFrame('s1', { outputTokens: out }))
+      const live = speedOutValue(p.container)
+      assert.equal(live, frozen, `未到节拍显示必须冻结，实际 ${frozen} → ${live}（帧 output=${out}）`)
+    }
+    // 节拍到达：吸收新样本并更新显示
+    await act(async () => m.tick())
+    const afterBeat = speedOutValue(p.container)
+    assert.ok(afterBeat !== null && !afterBeat.startsWith('0/'), `节拍后应显示非零速率，实际 ${afterBeat}`)
+  } finally { await p.unmount() }
+})
+
+// ===== 指标趋势线采集与渲染接线 =====
+
+test('#trend 默认速度两指标 @5m：两次喂样后格内出现趋势 svg', async () => {
+  // 仅 mock Date（生产代码统一读 Date.now()，两侧一致）；本机 node@22.15 的
+  // MockTimers 尚无 setCurrentTime，时钟基线即启用时刻，用 tick 推进即可。
+  mock.timers.enable({ apis: ['Date'] })
+  try {
+    const m = makeServices()
+    const p = await renderOverlay(m.services)
+    try {
+      assert.equal(p.container.querySelectorAll('.dsh-mdb-trend').length, 0, '单点样本不画线')
+      // 推进时钟越过 refreshMs(2000) 节流并驱动一次渲染节拍 → 第二个采样点
+      await act(async () => { mock.timers.tick(2_000); m.tick() })
+      const svgs = p.container.querySelectorAll('svg.dsh-mdb-trend')
+      assert.equal(svgs.length, 2, `speedIn/speedOut 各一张，实际 ${svgs.length}`)
+      assert.ok(svgs[0].querySelector('path'))
+    } finally { await p.unmount() }
+  } finally { mock.timers.reset() }
 })
