@@ -56,6 +56,7 @@ export function useDashboardView(services: ClientServices): {
   view: DashView
   cfgSafe: ReturnType<ClientServices['getConfig']>
 } {
+  void services
   const sessions = services.sessions
   const cfgSafe = useSyncExternalStore(
     useCallback((cb: () => void) => services.subscribeConfig(cb), [services]),
@@ -72,7 +73,15 @@ export function useDashboardView(services: ClientServices): {
   )
   const [, setTick] = useState(0)
   const speedRef = useRef<SpeedWindow | null>(null)
-  if (speedRef.current === null) speedRef.current = new SpeedWindow(10_000)
+  const lastWindowMs = useRef<number>(-1)
+  if (speedRef.current === null) {
+    speedRef.current = new SpeedWindow(cfgSafe.speedIncludeReasoning ? 10_000 : 30_000)
+    lastWindowMs.current = cfgSafe.speedIncludeReasoning ? 10_000 : 30_000
+  } else if (lastWindowMs.current !== (cfgSafe.speedIncludeReasoning ? 10_000 : 30_000)) {
+    // 开关切配置后重置窗口统计，立即切换口径
+    speedRef.current = new SpeedWindow(cfgSafe.speedIncludeReasoning ? 10_000 : 30_000)
+    lastWindowMs.current = cfgSafe.speedIncludeReasoning ? 10_000 : 30_000
+  }
   const scopeKeyRef = useRef('')
 
   useEffect(() => {
@@ -185,24 +194,39 @@ export function FloatWindow({
     window.addEventListener('mouseup', onUp)
   }
 
-  // 透明度：floatTransparency % 表示透明程度（0 全不透明，40 最透）；配置浮层打开期间抬升至 ≥0.9 保证控件可读
-  const baseOpacity = clamp(1 - cfgSafe.floatTransparency / 100, 0.6, 1)
-  const effectiveOpacity = gearOpen ? Math.max(baseOpacity, 0.9) : baseOpacity
 
-  const startResize = (e: React.MouseEvent): void => {
+  // 双层透明度（% 语义=透明程度）：背景层控制模糊/染色强度，前景层控制指标内容
+  const bgT = clamp(cfgSafe.bgTransparency, 0, 40) / 100
+  const fgT = clamp(cfgSafe.fgTransparency, 0, 40) / 100
+  const glassVisible = gearOpen ? Math.max(1 - bgT, 0.9) : 1 - bgT
+  const contentOpacity = gearOpen ? Math.max(1 - fgT, 0.9) : 1 - fgT
+  const blurPx = Math.round(4 + 16 * glassVisible)
+  const tintPct = Math.round(6 * glassVisible)
+  const headMax = headVisible || gearOpen ? 28 : 0
+  const resizeHandleStyleBase: React.CSSProperties = {
+    position: 'absolute',
+    zIndex: 7,
+  }
+
+  /** axis：x=右缘横调宽，y=下缘竖调高，xy=右下角同时；基于 mousedown 起点的绝对增量 */
+  const startResize = (axis: 'x' | 'y' | 'xy') => (e: React.MouseEvent): void => {
     e.preventDefault()
     e.stopPropagation()
-    const startRect = ref.current?.getBoundingClientRect()
-    let next: FreeSize = { w: startRect?.width ?? size.w, h: startRect?.height ?? size.h ?? 160 }
+    const rect = ref.current?.getBoundingClientRect()
+    const start = {
+      mx: e.clientX,
+      my: e.clientY,
+      w: rect?.width ?? size.w,
+      h: rect?.height ?? (size.h ?? 160),
+    }
     let moved = false
 
-    let curW = next.w
-    let curH = next.h ?? 160
     const onMove = (ev: MouseEvent): void => {
       moved = true
-      curW = clamp(curW + (ev.clientX - e.clientX), 200, Math.max(window.innerWidth - 40, 240))
-      curH = clamp(curH + (ev.clientY - e.clientY), 120, Math.max(window.innerHeight - 40, 160))
-      const n: FreeSize = { w: curW, h: curH }
+      const n: FreeSize = {
+        w: axis === 'y' ? Math.round(start.w) : clamp(Math.round(start.w + ev.clientX - start.mx), 200, Math.max(window.innerWidth - 40, 240)),
+        h: axis === 'x' ? (sizeRef.current.h ?? Math.round(start.h)) : clamp(Math.round(start.h + ev.clientY - start.my), 120, Math.max(window.innerHeight - 40, 160)),
+      }
       sizeRef.current = n
       setSize(n)
     }
@@ -211,7 +235,9 @@ export function FloatWindow({
       window.removeEventListener('mouseup', onUp)
       if (!moved) return
       services.setConfig('floatWidth', Math.round(sizeRef.current.w))
-      if (sizeRef.current.h !== null) services.setConfig('floatHeight', Math.round(sizeRef.current.h))
+      if (sizeRef.current.h !== null && sizeRef.current.h >= 120) {
+        services.setConfig('floatHeight', Math.round(sizeRef.current.h))
+      }
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
@@ -226,78 +252,117 @@ export function FloatWindow({
         zIndex: 50,
         width: size.w,
         height: size.h ?? undefined,
+        boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
         padding: 8,
         borderRadius: 10,
         border: '1px solid color-mix(in srgb, CanvasText 18%, transparent)',
-        /* 背景与 DSH 同步：自身近乎全透 + 强模糊，直接呈现下层应用内容 */
-        background: 'color-mix(in srgb, CanvasText 6%, transparent)',
-        backdropFilter: 'blur(18px) saturate(150%)',
-        WebkitBackdropFilter: 'blur(18px) saturate(150%)',
         color: 'CanvasText',
         boxShadow: '0 10px 32px rgba(0,0,0,0.28)',
         fontSize: 12,
-        opacity: effectiveOpacity,
         ...(pos === null ? { right: 24, bottom: 140 } : { left: pos.x, top: pos.y }),
       }}
       onClick={(e) => e.stopPropagation()}
       onMouseEnter={() => setHeadVisible(true)}
       onMouseLeave={() => setHeadVisible(gearOpen)}
     >
+      {/* 背景玻璃层：backdrop blur + 染色，强度随 bgTransparency */}
       <div
-        className="dsh-mdb-head dsh-mdb-drag"
-        onMouseDown={startDrag}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          cursor: 'move',
-          userSelect: 'none',
-          opacity: headVisible || gearOpen ? 1 : 0,
-          transition: 'opacity .15s ease',
-        }}
-      >
-        <span style={{ flex: 1, opacity: 0.65, fontSize: 10, letterSpacing: 0.5 }}>dashboard</span>
-        <button
-          type="button"
-          aria-label="settings"
-          onClick={(ev) => {
-            ev.stopPropagation()
-            setGearOpen((v) => !v)
-          }}
-          style={{ border: 'none', background: 'transparent', color: 'inherit', opacity: 0.6, cursor: 'pointer', padding: 2, fontSize: 11, lineHeight: 1 }}
-        >
-          ⚙
-        </button>
-        <button
-          type="button"
-          aria-label="close"
-          onClick={(ev) => {
-            ev.stopPropagation()
-            onClose()
-          }}
-          style={{ border: 'none', background: 'transparent', color: 'inherit', opacity: 0.6, cursor: 'pointer', padding: 2, fontSize: 11, lineHeight: 1 }}
-        >
-          ×
-        </button>
-      </div>
-      <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-        {layoutBody(view, cfgSafe, services)}
-      </div>
-      {gearOpen ? <GearPopover services={services} onClose={() => setGearOpen(false)} /> : null}
-      <div
-        aria-label="resize"
-        onMouseDown={startResize}
+        aria-hidden
+        className="dsh-mdb-glass"
         style={{
           position: 'absolute',
+          inset: 0,
+          borderRadius: 10,
+          pointerEvents: 'none',
+          zIndex: 0,
+          background: `color-mix(in srgb, CanvasText ${tintPct}%, transparent)`,
+          backdropFilter: `blur(${blurPx}px) saturate(150%)`,
+          WebkitBackdropFilter: `blur(${blurPx}px) saturate(150%)`,
+        }}
+      />
+      {/* 前景内容层 */}
+      <div
+        className="dsh-mdb-content"
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
+          gap: 4,
+          opacity: contentOpacity,
+        }}
+      >
+        <div
+          className="dsh-mdb-head dsh-mdb-drag"
+          onMouseDown={startDrag}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            cursor: 'move',
+            userSelect: 'none',
+            maxHeight: headMax,
+            opacity: headVisible || gearOpen ? 1 : 0,
+            overflow: 'hidden',
+            transition: 'max-height .15s ease, opacity .15s ease',
+          }}
+        >
+          <span style={{ flex: 1, opacity: 0.65, fontSize: 10, letterSpacing: 0.5 }}>dashboard</span>
+          <button
+            type="button"
+            aria-label="settings"
+            onClick={(ev) => {
+              ev.stopPropagation()
+              setGearOpen((v) => !v)
+            }}
+            style={{ border: 'none', background: 'transparent', color: 'inherit', opacity: 0.6, cursor: 'pointer', padding: 2, fontSize: 11, lineHeight: 1 }}
+          >
+            ⚙
+          </button>
+          <button
+            type="button"
+            aria-label="close"
+            onClick={(ev) => {
+              ev.stopPropagation()
+              onClose()
+            }}
+            style={{ border: 'none', background: 'transparent', color: 'inherit', opacity: 0.6, cursor: 'pointer', padding: 2, fontSize: 11, lineHeight: 1 }}
+          >
+            ×
+          </button>
+        </div>
+        <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+          {layoutBody(view, cfgSafe, services)}
+        </div>
+      </div>
+      {gearOpen ? <GearPopover services={services} onClose={() => setGearOpen(false)} /> : null}
+      {/* 三向拉伸：下缘 / 右缘 / 右下角 */}
+      <div
+        aria-label="resize-y"
+        onMouseDown={startResize('y')}
+        style={{ ...resizeHandleStyleBase, left: 16, right: 16, bottom: -2, height: 6, cursor: 'ns-resize' }}
+      />
+      <div
+        aria-label="resize-x"
+        onMouseDown={startResize('x')}
+        style={{ ...resizeHandleStyleBase, top: 16, bottom: 16, right: -2, width: 6, cursor: 'ew-resize' }}
+      />
+      <div
+        aria-label="resize-xy"
+        onMouseDown={startResize('xy')}
+        style={{
+          ...resizeHandleStyleBase,
           right: 0,
           bottom: 0,
-          width: 16,
-          height: 16,
+          width: 18,
+          height: 18,
           cursor: 'nwse-resize',
-          zIndex: 6,
+          borderTopLeftRadius: 8,
         }}
       />
     </div>

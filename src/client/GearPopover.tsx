@@ -5,9 +5,9 @@ import {
   GridColumnsRow,
   REFRESH_CHOICES,
   SelectRow,
+  SliderRow,
   SortableVisibleList,
   ToggleRow,
-  TransparencyRow,
 } from './fields.tsx'
 
 export interface GearPopoverProps {
@@ -101,7 +101,28 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         <Divider />
         <SortableVisibleList cfg={cfg} services={services} />
         <GridColumnsRow cfg={cfg} services={services} />
-        <TransparencyRow cfg={cfg} services={services} />
+        <ToggleRow
+          label={services.t('speedIncludeThinking')}
+          checked={cfg.speedIncludeReasoning}
+          writable={writable}
+          onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
+        />
+        <SliderRow
+          label={services.t('bgTransparency')}
+          value={cfg.bgTransparency}
+          min={0}
+          max={40}
+          writable={writable}
+          onChange={(v) => services.setConfig('bgTransparency', v)}
+        />
+        <SliderRow
+          label={services.t('fgTransparency')}
+          value={cfg.fgTransparency}
+          min={0}
+          max={40}
+          writable={writable}
+          onChange={(v) => services.setConfig('fgTransparency', v)}
+        />
         <Divider />
                 {!writable ? (
           <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>

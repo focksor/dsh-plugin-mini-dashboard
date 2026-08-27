@@ -87,14 +87,19 @@ test('enabled=false 悬浮窗隐藏；setEnabled 后恢复', async () => {
   } finally { await p.unmount() }
 })
 
-test('默认右下放置；透明度反向语义（值越大越透明）且 gear 打开抬升 0.9', async () => {
-  const m = makeServices({ floatTransparency: 40 })
+test('默认右下放置；双层透明度：玻璃模糊+前景内容分离，gear 打开抬升', async () => {
+  const m = makeServices({ bgTransparency: 30, fgTransparency: 20 })
   const p = await renderOverlay(m.services)
   try {
     const f = p.container.querySelector('.dsh-mdb-float')
-    assert.equal(f.style.opacity, '0.6')
+    assert.equal(f.style.right, '24px', '未拖动时右下自动放置')
+    const glass = f.querySelector('.dsh-mdb-glass')
+    const content = f.querySelector('.dsh-mdb-content')
+    assert.equal(content.style.opacity, '0.8', `前景层透明度 ${content.style.opacity}`)
+    assert.ok(glass.style.backdropFilter.includes('15px'), `背景层模糊 ${glass.style.backdropFilter}`) // 4+16*0.7
     await click(f.querySelector('[aria-label=settings]'))
-    assert.equal(Number(f.style.opacity), 0.9)
+    assert.equal(Number(content.style.opacity), 0.9, '配置打开时前景抬升 0.9')
+    assert.ok(glass.style.backdropFilter.includes('18px'), '配置打开时背景抬升至 0.9 档') // 4+16*0.9
   } finally { await p.unmount() }
 })
 
@@ -105,7 +110,7 @@ test('拖动写回 posX/posY；拉伸写回 floatWidth/floatHeight', async () =>
     await act(async () => p.container.querySelector('.dsh-mdb-drag').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 50, clientY: 50 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 90, clientY: 80 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
-    await act(async () => p.container.querySelector('[aria-label=resize]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 300, clientY: 300 })))
+    await act(async () => p.container.querySelector('[aria-label="resize-xy"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 300, clientY: 300 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 380, clientY: 420 })))
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
     const names = m.sets.map(([f]) => f).sort()

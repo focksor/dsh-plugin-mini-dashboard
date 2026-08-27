@@ -49,8 +49,12 @@ export interface MiniDashboardConfig {
   todayCacheVisible: boolean
   /** 网格布局每行列数 */
   gridColumns: 1 | 2 | 3 | 4
-  /** 悬浮窗透明度百分比（语义=透明程度：0 不透明，40 最透；滑杆下限保证可读） */
-  floatTransparency: number
+  /** 背景层透明度（模糊/染色弱化程度，%），滑杆 0–40 */
+  bgTransparency: number
+  /** 前景内容透明度（指标与文字，%） */
+  fgTransparency: number
+  /** 输出速度统计是否包含模型思考过程产出（true=默认实时窗口；false=加长窗口平滑归并思考段） */
+  speedIncludeReasoning: boolean
   /** 悬浮窗宽度；高度 -1 表示随内容自适应 */
   floatWidth: number
   floatHeight: number
@@ -75,7 +79,9 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   todayOutVisible: true,
   todayCacheVisible: true,
   gridColumns: 2,
-  floatTransparency: 0,
+  bgTransparency: 15,
+  fgTransparency: 0,
+  speedIncludeReasoning: true,
   floatWidth: 240,
   floatHeight: -1,
   posX: -1,
@@ -97,7 +103,9 @@ export const Config = z.object({
   todayOutVisible: z.boolean().default(true),
   todayCacheVisible: z.boolean().default(true),
   gridColumns: z.union([1, 2, 3, 4]).default(2),
-  floatTransparency: z.number().default(0),
+  bgTransparency: z.number().default(15),
+  fgTransparency: z.number().default(0),
+  speedIncludeReasoning: z.boolean().default(true),
   floatWidth: z.number().default(240),
   floatHeight: z.number().default(-1),
   posX: z.number().default(-1),

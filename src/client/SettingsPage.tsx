@@ -1,27 +1,30 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { showFloatWindow } from './OverlayRoot.tsx'
-import type { ClientServices } from './services.ts'
 import {
   Divider,
   GridColumnsRow,
   REFRESH_CHOICES,
   SelectRow,
+  SliderRow,
   SortableVisibleList,
   ToggleRow,
-  TransparencyRow,
 } from './fields.tsx'
 
 export interface SettingsPageProps {
-  services: ClientServices
+  services: ClientServices_Short
 }
+type ClientServices_Short = import('./services.ts').ClientServices
 
-/**
- * 内置「设置」对话框中的 mini-dashboard 页面：
- * 与面板浮层写同一命名空间，字段完全一致，仅排版更宽松。
- */
+/** 内置「设置」对话框中的 mini-dashboard 页面；与浮层写同一命名空间。 */
 export function SettingsPage({ services }: SettingsPageProps): React.ReactElement {
+  // 关键：订阅配置/写入事件驱动重渲染，否则页面挂载后永远停留在首帧快照（表现为“不可配置”）
+  const [, bump] = useState(0)
+  useEffect(() => services.subscribeConfig(() => bump((x) => x + 1)), [services])
+  useEffect(() => services.subscribeWriteErrors(() => bump((x) => x + 1)), [services])
+
   const cfg = services.getConfig()
   const writable = services.configWritable
+
   return (
     <div
       className="dsh-mdb-settings"
@@ -78,16 +81,29 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         ]}
       />
       <ToggleRow
-        label={services.t('cacheSplit')}
-        checked={cfg.cacheSplit}
+        label={services.t('speedIncludeThinking')}
+        checked={cfg.speedIncludeReasoning}
         writable={writable}
-        onChange={(v) => services.setConfig('cacheSplit', v)}
+        onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
       />
       <GridColumnsRow cfg={cfg} services={services} />
-      <TransparencyRow cfg={cfg} services={services} />
-      <TransparencyRow cfg={cfg} services={services} />
+      <SliderRow
+        label={services.t('bgTransparency')}
+        value={cfg.bgTransparency}
+        min={0}
+        max={40}
+        writable={writable}
+        onChange={(v) => services.setConfig('bgTransparency', v)}
+      />
+      <SliderRow
+        label={services.t('fgTransparency')}
+        value={cfg.fgTransparency}
+        min={0}
+        max={40}
+        writable={writable}
+        onChange={(v) => services.setConfig('fgTransparency', v)}
+      />
       <Divider />
-                <Divider />
       <SortableVisibleList cfg={cfg} services={services} />
       {!writable ? (
         <div style={{ opacity: 0.7, fontSize: 11 }}>{services.t('configUnavailable')}</div>
