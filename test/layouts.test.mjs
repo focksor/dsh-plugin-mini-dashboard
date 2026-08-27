@@ -38,17 +38,26 @@ async function renderComp(el) {
 
 const t = (k) => k
 
-test('Grid：配置了趋势的指标卡背景出现 svg（面积+描边两条 path）', async () => {
+test('Grid：配置了趋势的指标卡在内容流末尾出现独立趋势条带（面积+描边两条 path）', async () => {
   const cfg = { ...CONFIG_DEFAULTS, metricTrends: ['speedIn:5m'] }
   const p = await renderComp(React.createElement(GridLayout, {
     view: { activeCount: 0, todayCount: 0, todayIn: 0, todayOut: 0, todayCacheRead: 0, todayCacheWrite: 0, speedIn: 12, speedOut: 5 },
     cfg, t, buf: fedBuf(),
   }))
   try {
-    const svgs = p.container.querySelectorAll('svg.dsh-mdb-trend')
-    assert.equal(svgs.length, 1, '只有 speedIn 一张')
-    assert.equal(svgs[0].querySelectorAll('path').length, 2, 'area+line')
-    assert.equal(svgs[0].getAttribute('preserveAspectRatio'), 'none')
+    // 不重叠契约（Task 3b）：条带走常规文档流、固定高、内含 svg；文字无需抗重叠抬升
+    const strip = p.container.querySelector('.dsh-mdb-trend')
+    assert.equal(strip.style.position, 'relative', '条带走常规文档流，非绝对定位覆盖')
+    assert.equal(strip.style.height, '16px', '固定条带高')
+    const svgInStrip = strip.querySelector('svg')
+    assert.notEqual(svgInStrip, null)
+    const card = strip.parentElement
+    const valueSpan = [...card.children].find((el) => el.textContent !== '' && el.tagName === 'SPAN')
+    assert.notEqual(valueSpan.style.position, 'relative', '文字不再需要抗重叠抬升')
+    const strips = p.container.querySelectorAll('.dsh-mdb-trend')
+    assert.equal(strips.length, 1, '只有 speedIn 一条')
+    assert.equal(strips[0].querySelectorAll('path').length, 2, 'area+line')
+    assert.equal(svgInStrip.getAttribute('preserveAspectRatio'), 'none')
   } finally { await p.unmount() }
 })
 
@@ -59,9 +68,16 @@ test('Detail：仅描边一条 path 且不破坏行结构', async () => {
     cfg, t, buf: fedBuf(),
   }))
   try {
-    const svgs = p.container.querySelectorAll('svg.dsh-mdb-trend')
-    assert.equal(svgs.length, 2)
-    for (const s of svgs) assert.equal(s.querySelectorAll('path').length, 1)
+    const strips = p.container.querySelectorAll('.dsh-mdb-trend')
+    assert.equal(strips.length, 2)
+    for (const s of strips) assert.equal(s.querySelectorAll('path').length, 1)
+    // 不重叠契约（Task 3b）：条带为常规文档流，行容器由单行变为「行内容+条带」两段
+    const svgsPathOnly = [...strips].map((s) => s.querySelector('svg'))
+    for (const s of svgsPathOnly) {
+      const wrap = s.closest('.dsh-mdb-trend')
+      assert.equal(wrap.style.position, 'relative')
+      assert.equal(wrap.parentElement.children.length, 2, '行内容 + 条带两段')
+    }
   } finally { await p.unmount() }
 })
 

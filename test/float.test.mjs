@@ -494,9 +494,9 @@ test('#trend 默认速度两指标 @5m：两次喂样后格内出现趋势 svg',
       assert.equal(p.container.querySelectorAll('.dsh-mdb-trend').length, 0, '单点样本不画线')
       // 推进时钟越过 refreshMs(2000) 节流并驱动一次渲染节拍 → 第二个采样点
       await act(async () => { mock.timers.tick(2_000); m.tick() })
-      const svgs = p.container.querySelectorAll('svg.dsh-mdb-trend')
-      assert.equal(svgs.length, 2, `speedIn/speedOut 各一张，实际 ${svgs.length}`)
-      assert.ok(svgs[0].querySelector('path'))
+      const strips = p.container.querySelectorAll('.dsh-mdb-trend')
+      assert.equal(strips.length, 2, `speedIn/speedOut 各一条带，实际 ${strips.length}`)
+      assert.ok(strips[0].querySelector('path'), '条带内含描边')
     } finally { await p.unmount() }
   } finally { mock.timers.reset() }
 })

@@ -86,7 +86,10 @@ function INDEX_OF_TREND(id: MetricId): number {
   }
 }
 
-/** 单指标背景 sparkline；无配置或窗口内不足 2 点渲染 null。 */
+export const TREND_STRIP_PX = 16
+
+/** 单指标趋势条带：独占一块固定高度区域，绝不与指标文字重叠；
+ * 无配置或窗口内不足 2 点渲染 null（条带同时不占空间）。 */
 export function TrendSpark({ cfg, buf, metricKey, area }: {
   cfg: MiniDashboardConfig
   buf?: TrendBuffer
@@ -102,32 +105,43 @@ export function TrendSpark({ cfg, buf, metricKey, area }: {
   const paths = sparkPaths(buf.series(INDEX_OF_TREND(metricKey), rangeMs, now), rangeMs, now)
   if (paths.line === '') return null
   return (
-    <svg
+    <div
       aria-hidden
       className="dsh-mdb-trend"
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+      style={{
+        position: 'relative',
+        height: TREND_STRIP_PX,
+        width: '100%',
+        marginTop: 2,
+        overflow: 'hidden',
+        pointerEvents: 'none',
+      }}
     >
-      {area ? (
-        <>
-          <defs>
-            <linearGradient id={`dsh-mdb-tg-${gid}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="color-mix(in srgb, currentColor 14%, transparent)" />
-              <stop offset="1" stopColor="transparent" />
-            </linearGradient>
-          </defs>
-          <path d={paths.area} fill={`url(#dsh-mdb-tg-${gid})`} stroke="none" />
-        </>
-      ) : null}
-      <path
-        d={paths.line}
-        fill="none"
-        stroke="color-mix(in srgb, currentColor 45%, transparent)"
-        strokeWidth={1}
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+      >
+        {area ? (
+          <>
+            <defs>
+              <linearGradient id={`dsh-mdb-tg-${gid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="color-mix(in srgb, currentColor 14%, transparent)" />
+                <stop offset="1" stopColor="transparent" />
+              </linearGradient>
+            </defs>
+            <path d={paths.area} fill={`url(#dsh-mdb-tg-${gid})`} stroke="none" />
+          </>
+        ) : null}
+        <path
+          d={paths.line}
+          fill="none"
+          stroke="color-mix(in srgb, currentColor 45%, transparent)"
+          strokeWidth={1}
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </div>
   )
 }
 
@@ -141,7 +155,7 @@ export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement
   )
 }
 
-/** 网格卡片：列数可配置，格子按 metricOrder 排列；配置了趋势的卡背景垫 sparkline。 */
+/** 网格卡片：列数可配置，格子按 metricOrder 排列；配置了趋势的卡内容流末尾垫独立条带。 */
 export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
   return (
@@ -150,7 +164,6 @@ export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactEleme
         <div
           key={cell.key}
           style={{
-            position: 'relative',
             overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column',
@@ -161,26 +174,28 @@ export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactEleme
             minWidth: 0,
           }}
         >
+          <span style={valueStyle}>{cell.value}</span>
+          <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
           <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true} />
-          <span style={{ ...valueStyle, position: 'relative' }}>{cell.value}</span>
-          <span style={{ ...labelStyle, position: 'relative', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
         </div>
       ))}
     </div>
   )
 }
 
-/** 详细列表：每指标一行「标签 …… 数值」，背景垫仅描边的 sparkline。 */
+/** 详细列表：每指标一行「标签 …… 数值」，其后追加仅描边的独立趋势条带。 */
 export function DetailLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       {cells.map((cell) => (
-        <div key={cell.key} style={{ ...rowStyle, position: 'relative' }}>
+        <div key={cell.key} style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+          <div style={rowStyle}>
+            <span style={labelStyle}>{cell.label}</span>
+            <span style={{ flex: 1, borderBottom: '1px dotted color-mix(in srgb, currentColor 25%, transparent)' }} />
+            <span style={valueStyle}>{cell.value}</span>
+          </div>
           <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={false} />
-          <span style={{ ...labelStyle, position: 'relative' }}>{cell.label}</span>
-          <span style={{ flex: 1, borderBottom: '1px dotted color-mix(in srgb, currentColor 25%, transparent)' }} />
-          <span style={{ ...valueStyle, position: 'relative' }}>{cell.value}</span>
         </div>
       ))}
     </div>
