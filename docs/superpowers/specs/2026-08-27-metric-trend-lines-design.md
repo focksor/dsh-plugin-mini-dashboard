@@ -1,7 +1,7 @@
 # 悬浮窗指标趋势线 设计文档
 
 日期：2026-08-27
-状态：方案 A 已确认；三个关键决策点（数据生命周期、默认状态、渲染范围）已由用户逐项选定。
+状态：方案 A 已确认；三个关键决策点（数据生命周期、默认状态、渲染范围）已由用户逐项选定。执行期用户修正：趋势线改独立条带不与指标文字重叠（见 plan Task 3b）。
 
 ## 背景与目标
 
@@ -90,7 +90,7 @@ export function sparkPaths(
 ### 采集时机与守卫
 
 - 由 `useDashboardView`（OverlayRoot 共享钩子）在每个渲染周期后的常驻 effect 中推入；用 ref 记录上次推入时刻，间隔小于 `min(refreshMs, 1000)` 时跳过——保证有效分辨率下限 = refreshMs，且不受无关重渲染干扰。
-- 面板隐藏或总开关关闭时钩子卸载、采集暂停（内存历史的既定语义）；恢复后继续积累。
+- 总开关关闭时停止渲染与采样；仅关闭悬浮窗（×）时组件仍常驻挂载、按 refreshMs 继续采样，重开窗口即见连续历史（对首版措辞的实现期修正，行为更有利且不改配置面）。
 - `sessions` 服务缺失时无值可采，缓冲保持空，趋势自然不渲染。
 
 ### 已知边界（接受）
@@ -103,16 +103,16 @@ export function sparkPaths(
 
 新组件 `TrendSpark({ buf, index, rangeMs, showArea })`：
 
-- SVG `absolute inset:0`、`preserveAspectRatio="none"`、viewBox `0 0 100 100`，垫在指标内容下层；`pointerEvents:none`，零布局侵入。
+- 渲染为专用条带 `div.dsh-mdb-trend`：高度 16px 的相对定位块级元素，追加在指标内容流之后（不在文字下层）；内部 SVG 在条带内 `absolute inset:0`、`preserveAspectRatio="none"`、viewBox `0 0 100 100`；`pointerEvents:none`。序列不足整体返回 null，条带零占位、不占空间。
 - `<path>` 用 `sparkPaths` 产出的单位空间路径，`vector-effect="non-scaling-stroke"` 保证非均匀缩放下描边宽度不变形；描边色 `color-mix(in srgb, currentColor 45%, transparent)`。
 - `showArea=true`（Grid 卡片）附带 12%→透明渐变填充（渐变 id 用 React `useId` 保证实例唯一）；Detail 行仅描边。
 - 序列不足 2 点时不渲染任何节点。
 
 接入点：
 
-- `GridLayout` 卡片格与 `DetailLayout` 行容器加 `position:relative`，内容外包一层相对定位壳，`TrendSpark` 作为首子元素。
+- `GridLayout` 卡片格内容流自上而下为 数值 → 标签 → 趋势条带；`DetailLayout` 每行两段式：先「标签 …… 数值」行内容，随后追加趋势条带。
 - 数据来源：`useDashboardView` 创建 `useRef(new TrendBuffer())` 并每 tick 推入；经 `LayoutProps` 下传 `buf`，各布局按 `cfg` 经 `trendMap()` 查得自身范围。
-- 当前值文本照旧置于上层，趋势线只是背景纹理。
+- 趋势条带独占自己的区域，不与指标文字重叠、不改变其排版。
 
 ## §4 配置 UI 与 i18n（fields.tsx + client/index.tsx 词典）
 
