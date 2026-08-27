@@ -113,6 +113,7 @@ export function sparkPaths(
 接入点：
 
 - `GridLayout` 卡片格第一行为横向 flex 的「数值 + 右对齐定宽趋势条带（`TREND_CHIP_W_PX = 56`）」同行结构，标签保持第二行（执行期二次用户修正：条带不再独占一行；三次修正：同行容器 `alignItems:'flex-end'`，条带底边与数值文字底边对齐）；`DetailLayout` 每行两段式：先「标签 …… 数值」行内容，随后追加趋势条带。
+- 执行期五次用户修正：Grid 行内芯片改可收缩（`flexShrink:1`、`minWidth:28`）在窄卡下避让数值（数值 span 加溢出省略保护）；同时 `TrendSpark` 新增可选 `baseline` 入参（Grid 传 true），条带底部经排在调用方 style 展开之后的 `borderBottom` 恒显 1px 零位基线，作为「底边=0」的常驻视觉锚。
 - 数据来源：`useDashboardView` 创建 `useRef(new TrendBuffer())` 并每 tick 推入；经 `LayoutProps` 下传 `buf`，各布局按 `cfg` 经 `trendMap()` 查得自身范围。
 - 趋势条带独占自己的区域，不与指标文字重叠、不改变其排版。
 
