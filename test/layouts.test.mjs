@@ -52,11 +52,17 @@ test('Grid：趋势条带与数值同一行（固定宽度右对齐芯片）', a
     assert.equal(wrap.style.position, 'relative')
     assert.equal(wrap.style.width, '56px', '同行情内固定独立宽度')
     assert.equal(wrap.style.marginLeft, 'auto', '条带右对齐于数值行')
-    assert.equal(wrap.style.flexShrink, '0')
+    assert.equal(wrap.style.flexShrink, '1')
+    assert.equal(wrap.style.minWidth, '28px')
+    // 用户五次修正：条带底部恒显零位基线（底=0 的视觉锚）
+    assert.ok(wrap.style.borderBottom.includes('solid'), `应含底部零位基线 ${wrap.style.borderBottom}`)
     const rowEl = wrap.parentElement
     assert.equal(rowEl.style.display, 'flex', '与数值同行')
     const valueSpanInRow = rowEl.querySelector('span')
     assert.notEqual(valueSpanInRow, null, '数值与条带同一父容器')
+    // 数值省略保护
+    assert.equal(valueSpanInRow.style.overflow, 'hidden')
+    assert.equal(valueSpanInRow.style.textOverflow, 'ellipsis')
     assert.equal(rowEl.style.alignItems, 'flex-end', '条带底边对齐文字底边')
     const svgInStrip = wrap.querySelector('svg')
     assert.equal(svgInStrip.querySelectorAll('path').length, 2)

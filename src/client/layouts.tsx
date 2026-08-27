@@ -97,13 +97,15 @@ export const TREND_CHIP_W_PX = 56
 /** 单指标趋势条带：独占一块固定高度区域，绝不与指标文字重叠；
  * 无配置或窗口内不足 2 点渲染 null（条带同时不占空间）。
  * Grid 卡片内经 style 覆盖为与数值同行、固定宽度右对齐的芯片形态。 */
-export function TrendSpark({ cfg, buf, metricKey, area, style }: {
+export function TrendSpark({ cfg, buf, metricKey, area, baseline, style }: {
   cfg: MiniDashboardConfig
   buf?: TrendBuffer
   metricKey: MetricId
   area: boolean
   /** 调用方可覆盖条带几何（Grid 同行情内为固定宽度芯片形态）。 */
   style?: React.CSSProperties
+  /** 用户五次修正：条带底部恒显 1px 零位基线（"底边=0"的常驻视觉锚）。 */
+  baseline?: boolean
 }): React.ReactElement | null {
   // useId 必须先于任何早退调用，保证钩子顺序稳定
   const gid = useId().replace(/[^a-zA-Z0-9]/g, '')
@@ -124,7 +126,11 @@ export function TrendSpark({ cfg, buf, metricKey, area, style }: {
         marginTop: 2,
         overflow: 'hidden',
         pointerEvents: 'none',
+        // border-box：borderBottom 计入 16px 总高，svg 经 inset:0 自动让出边框内空间而不被挤压变形
+        boxSizing: 'border-box',
         ...(style ?? {}),
+        // borderBottom 必须排在 style 展开之后才能不被调用方覆盖（用户五次修正：零位基线恒显）
+        ...(baseline ? { borderBottom: '1px solid color-mix(in srgb, currentColor 22%, transparent)' } : {}),
       }}
     >
       <svg
@@ -191,9 +197,9 @@ export function GridLayout({ view, cfg, t, buf, fillV }: LayoutProps): React.Rea
       {cells.map((cell) => (
         <div key={cell.key} style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, minWidth: 0 }}>
-            <span style={valueStyle}>{cell.value}</span>
-            <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true}
-              style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 0 }} />
+            <span style={{ ...valueStyle, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.value}</span>
+            <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true} baseline={true}
+              style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 1, minWidth: 28 }} />
           </div>
           <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
         </div>
