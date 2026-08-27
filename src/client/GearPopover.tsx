@@ -15,11 +15,10 @@ export interface GearPopoverProps {
   onClose: () => void
 }
 
-/** 面板内迷你配置浮层：与内置设置页写同一命名空间。不可写时只读提示。 */
+/** 悬浮窗侧边的配置面板：写在悬浮窗左侧展开，不遮挡本体调整效果。 */
 export function GearPopover({ services, onClose }: GearPopoverProps): React.ReactElement {
   const cfg = services.getConfig()
   const writable = services.configWritable
-  // 写失败不改变配置快照（React 会 bailout），需要独立通道驱动本组件重渲染
   const [writeErr, setWriteErr] = useState<string | null>(services.writeErrorBox.current)
   useEffect(
     () => services.subscribeWriteErrors(() => setWriteErr(services.writeErrorBox.current)),
@@ -29,7 +28,7 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
   return (
     <>
       <div
-        style={{ position: 'fixed', inset: 0, zIndex: 10 }}
+        style={{ position: 'fixed', inset: 0, zIndex: 51 }}
         onClick={onClose}
         data-testid="dsh-mdb-backdrop"
       />
@@ -37,23 +36,21 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         className="dsh-mdb-popover"
         style={{
           position: 'absolute',
-          left: 0,
-          right: 0,
-          top: 30,
+          right: 'calc(100% + 14px)',
+          top: -6,
           zIndex: 60,
           display: 'flex',
           flexDirection: 'column',
           gap: 6,
-          width: 'auto',
-          maxHeight: '100%',
+          width: 230,
+          maxHeight: `min(70vh, 520px)`,
           overflowY: 'auto',
           padding: 10,
-          borderRadius: 8,
-          border: '1px solid color-mix(in srgb, currentColor 20%, transparent)',
-          /* 不透明系统底色，保证任何主题下可读 */
-          background: 'Canvas',
+          borderRadius: 10,
+          border: '1px solid color-mix(in srgb, CanvasText 18%, transparent)',
+          background: 'color-mix(in srgb, CanvasText 5%, Canvas)',
           color: 'CanvasText',
-          boxShadow: '0 6px 24px rgba(0,0,0,0.35)',
+          boxShadow: '0 10px 28px rgba(0,0,0,0.3)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -63,7 +60,6 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           writable={writable}
           onChange={(v) => services.setConfig('enabled', v)}
         />
-        <Divider />
         <SelectRow
           label={services.t('layout')}
           value={cfg.layout}
@@ -93,38 +89,47 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           ]}
         />
         <ToggleRow
-          label={services.t('cacheSplit')}
-          checked={cfg.cacheSplit}
-          writable={writable}
-          onChange={(v) => services.setConfig('cacheSplit', v)}
-        />
-        <Divider />
-        <SortableVisibleList cfg={cfg} services={services} />
-        <GridColumnsRow cfg={cfg} services={services} />
-        <ToggleRow
           label={services.t('speedIncludeThinking')}
           checked={cfg.speedIncludeReasoning}
           writable={writable}
           onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
         />
+        <GridColumnsRow cfg={cfg} services={services} />
         <SliderRow
           label={services.t('bgTransparency')}
           value={cfg.bgTransparency}
           min={0}
-          max={40}
+          max={100}
           writable={writable}
           onChange={(v) => services.setConfig('bgTransparency', v)}
+        />
+        <ToggleRow
+          label={services.t('snapToEdge')}
+          checked={cfg.snapToEdge}
+          writable={writable}
+          onChange={(v) => services.setConfig('snapToEdge', v)}
+        />
+        <SliderRow
+          label={services.t('snapThreshold')}
+          value={cfg.snapThreshold}
+          min={8}
+          max={80}
+          step={8}
+          suffix="px"
+          writable={writable && cfg.snapToEdge}
+          onChange={(v) => services.setConfig('snapThreshold', v)}
         />
         <SliderRow
           label={services.t('fgTransparency')}
           value={cfg.fgTransparency}
           min={0}
-          max={40}
+          max={100}
           writable={writable}
           onChange={(v) => services.setConfig('fgTransparency', v)}
         />
         <Divider />
-                {!writable ? (
+        <SortableVisibleList cfg={cfg} services={services} />
+        {!writable ? (
           <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>
         ) : null}
         {writeErr !== null ? (
@@ -132,7 +137,6 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
             {services.t('writeFailed')}: {writeErr}
           </div>
         ) : null}
-        <div style={{ opacity: 0.6, fontSize: 10 }}>{services.t('configHint')}</div>
       </div>
     </>
   )

@@ -115,11 +115,19 @@ test('拖动写回 posX/posY；拉伸写回 floatWidth/floatHeight', async () =>
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
     const names = m.sets.map(([f]) => f).sort()
     assert.deepEqual(names.sort(), ['floatHeight', 'floatWidth', 'posX', 'posY'].sort())
+
+    // #1 宽度拖拽：右缘手柄横向拉伸应实际改变 style.width
+    const wBefore = Number(parseFloat(p.container.querySelector('.dsh-mdb-float').style.width))
+    await act(async () => p.container.querySelector('[aria-label="resize-x"]').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: wBefore, clientY: 100 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: wBefore + 60, clientY: 100 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
+    const wAfter = parseFloat(p.container.querySelector('.dsh-mdb-float').style.width)
+    assert.equal(wAfter - wBefore, 60)
   } finally { await p.unmount() }
 })
 
 test('#8 指标按 metricOrder 排列渲染', async () => {
-  const order = ['todayOut', 'active', 'cache', 'speedIn', 'speedOut', 'todayIn', 'todaySessions']
+  const order = ['todayOut', 'active', 'cacheRead', 'cacheWrite', 'speedIn', 'speedOut', 'todayIn', 'todaySessions']
   const m = makeServices({ metricOrder: order })
   const p = await renderOverlay(m.services)
   try {
@@ -144,5 +152,17 @@ test('#5 标题栏 hover 显示：进入浮现、离开隐藏；齿轮打开时�
     assert.equal(head.style.opacity, '0', '离开后隐藏')
     await click(f.querySelector('[aria-label=settings]'))
     assert.equal(head.style.opacity, '1', '配置打开期间保持可见')
+  } finally { await p.unmount() }
+})
+
+
+test('#8 吸附：拖拽释放后按阈值贴齐并写回坐标', async () => {
+  const m = makeServices({ snapToEdge: true, snapThreshold: 24 })
+  const p = await renderOverlay(m.services)
+  try {
+    await act(async () => p.container.querySelector('.dsh-mdb-drag').dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, clientX: 200, clientY: 200 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 210, clientY: 120 })))
+    await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
+    assert.ok(m.sets.some(([f, v]) => f === 'posX' && v === 8), JSON.stringify(m.sets))
   } finally { await p.unmount() }
 })

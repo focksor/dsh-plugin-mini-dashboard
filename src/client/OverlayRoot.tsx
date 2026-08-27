@@ -184,8 +184,26 @@ export function FloatWindow({
       window.removeEventListener('mouseup', onUp)
       const final = dragRef.current
       dragRef.current = null
-      const latest = posRef.current
-      if (final !== null && final.moved && latest !== null) {
+      if (final === null || !final.moved) return
+      const cfgNow = services.getConfig()
+      let latest = posRef.current
+      if (latest !== null && cfgNow.snapToEdge) {
+        // 吸附到窗口边缘（左右上下），阈值内贴齐
+        const th = clamp(cfgNow.snapThreshold, 4, 120)
+        const wPx = ref.current?.offsetWidth ?? sizeRef.current.w
+        const hPx = ref.current?.offsetHeight ?? 160
+        const maxX = window.innerWidth - wPx
+        const maxY = window.innerHeight - hPx
+        const snapped: FreePos = { x: latest.x, y: latest.y }
+        if (latest.x < th) snapped.x = 8
+        else if (maxX - latest.x < th) snapped.x = Math.max(maxX - 8, 8)
+        if (latest.y < th) snapped.y = 8
+        else if (maxY - latest.y < th) snapped.y = Math.max(maxY - 8, 8)
+        posRef.current = snapped
+        setPos(snapped)
+        latest = snapped
+      }
+      if (latest !== null) {
         services.setConfig('posX', Math.round(latest.x))
         services.setConfig('posY', Math.round(latest.y))
       }
@@ -196,13 +214,12 @@ export function FloatWindow({
 
 
   // 双层透明度（% 语义=透明程度）：背景层控制模糊/染色强度，前景层控制指标内容
-  const bgT = clamp(cfgSafe.bgTransparency, 0, 40) / 100
-  const fgT = clamp(cfgSafe.fgTransparency, 0, 40) / 100
+  const bgT = clamp(cfgSafe.bgTransparency, 0, 100) / 100
+  const fgT = clamp(cfgSafe.fgTransparency, 0, 100) / 100
   const glassVisible = gearOpen ? Math.max(1 - bgT, 0.9) : 1 - bgT
   const contentOpacity = gearOpen ? Math.max(1 - fgT, 0.9) : 1 - fgT
   const blurPx = Math.round(4 + 16 * glassVisible)
   const tintPct = Math.round(6 * glassVisible)
-  const headMax = headVisible || gearOpen ? 28 : 0
   const resizeHandleStyleBase: React.CSSProperties = {
     position: 'absolute',
     zIndex: 7,
@@ -212,12 +229,11 @@ export function FloatWindow({
   const startResize = (axis: 'x' | 'y' | 'xy') => (e: React.MouseEvent): void => {
     e.preventDefault()
     e.stopPropagation()
-    const rect = ref.current?.getBoundingClientRect()
     const start = {
       mx: e.clientX,
       my: e.clientY,
-      w: rect?.width ?? size.w,
-      h: rect?.height ?? (size.h ?? 160),
+      w: size.w,
+      h: size.h ?? Math.max(Math.round(sizeRef.current.h ?? 160), 160),
     }
     let moved = false
 
@@ -306,10 +322,8 @@ export function FloatWindow({
             gap: 4,
             cursor: 'move',
             userSelect: 'none',
-            maxHeight: headMax,
-            opacity: headVisible || gearOpen ? 1 : 0,
-            overflow: 'hidden',
-            transition: 'max-height .15s ease, opacity .15s ease',
+                opacity: headVisible || gearOpen ? 1 : 0,
+            transition: 'opacity .15s ease',
           }}
         >
           <span style={{ flex: 1, opacity: 0.65, fontSize: 10, letterSpacing: 0.5 }}>dashboard</span>
@@ -345,12 +359,12 @@ export function FloatWindow({
       <div
         aria-label="resize-y"
         onMouseDown={startResize('y')}
-        style={{ ...resizeHandleStyleBase, left: 16, right: 16, bottom: -2, height: 6, cursor: 'ns-resize' }}
+        style={{ ...resizeHandleStyleBase, left: 16, right: 16, bottom: 0, height: 8, cursor: 'ns-resize' }}
       />
       <div
         aria-label="resize-x"
         onMouseDown={startResize('x')}
-        style={{ ...resizeHandleStyleBase, top: 16, bottom: 16, right: -2, width: 6, cursor: 'ew-resize' }}
+        style={{ ...resizeHandleStyleBase, top: 14, bottom: 14, right: 0, width: 8, cursor: 'ew-resize' }}
       />
       <div
         aria-label="resize-xy"

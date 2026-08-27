@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import { showFloatWindow } from './OverlayRoot.tsx'
 import {
   Divider,
   GridColumnsRow,
@@ -36,22 +35,6 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         writable={writable}
         onChange={(v) => services.setConfig('enabled', v)}
       />
-      <button
-        type="button"
-        onClick={() => showFloatWindow()}
-        style={{
-          alignSelf: 'flex-start',
-          border: '1px solid color-mix(in srgb, currentColor 25%, transparent)',
-          background: 'transparent',
-          color: 'inherit',
-          borderRadius: 6,
-          fontSize: 11,
-          padding: '3px 10px',
-          cursor: 'pointer',
-        }}
-      >
-        {services.t('openFloat')}
-      </button>
       <SelectRow
         label={services.t('layout')}
         value={cfg.layout}
@@ -86,12 +69,28 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         writable={writable}
         onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
       />
+      <ToggleRow
+        label={services.t('snapToEdge')}
+        checked={cfg.snapToEdge}
+        writable={writable}
+        onChange={(v) => services.setConfig('snapToEdge', v)}
+      />
+      <SliderRow
+        label={services.t('snapThreshold')}
+        value={cfg.snapThreshold}
+        min={8}
+        max={80}
+        step={8}
+        suffix="px"
+        writable={writable && cfg.snapToEdge}
+        onChange={(v) => services.setConfig('snapThreshold', v)}
+      />
       <GridColumnsRow cfg={cfg} services={services} />
       <SliderRow
         label={services.t('bgTransparency')}
         value={cfg.bgTransparency}
         min={0}
-        max={40}
+        max={100}
         writable={writable}
         onChange={(v) => services.setConfig('bgTransparency', v)}
       />
@@ -99,7 +98,7 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         label={services.t('fgTransparency')}
         value={cfg.fgTransparency}
         min={0}
-        max={40}
+        max={100}
         writable={writable}
         onChange={(v) => services.setConfig('fgTransparency', v)}
       />

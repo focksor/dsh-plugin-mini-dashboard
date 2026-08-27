@@ -38,11 +38,8 @@ function cellValues(view: DashView, key: MetricId): Array<{ labelKey: string; va
     case 'speedOut': return [{ labelKey: 'speedOut', value: formatRate(view.speedOut) }]
     case 'todayIn': return [{ labelKey: 'todayIn', value: formatTokens(view.todayIn) }]
     case 'todayOut': return [{ labelKey: 'todayOut', value: formatTokens(view.todayOut) }]
-    case 'cache':
-      return [
-        { labelKey: 'cacheRead', value: formatTokens(view.todayCacheRead) },
-        { labelKey: 'cacheWrite', value: formatTokens(view.todayCacheWrite) },
-      ]
+    case 'cacheRead': return [{ labelKey: 'cacheRead', value: formatTokens(view.todayCacheRead) }]
+    case 'cacheWrite': return [{ labelKey: 'cacheWrite', value: formatTokens(view.todayCacheWrite) }]
     default: return []
   }
 }
@@ -54,24 +51,17 @@ const VIS_FLAG: Record<MetricId, keyof MiniDashboardConfig> = {
   speedOut: 'speedOutVisible',
   todayIn: 'todayInVisible',
   todayOut: 'todayOutVisible',
-  cache: 'todayCacheVisible',
+  cacheRead: 'todayCacheReadVisible',
+  cacheWrite: 'todayCacheWriteVisible',
 }
 
-/** 按配置顺序与显隐开关产出指标格；cache 在 cacheSplit 时拆为两格。 */
+/** 按配置顺序与显隐开关产出指标格。 */
 export function metricCells(view: DashView, cfg: MiniDashboardConfig, t: LayoutProps['t']): MetricCell[] {
   const cells: MetricCell[] = []
   for (const key of cfg.metricOrder ?? []) {
     if (!cfg[VIS_FLAG[key]]) continue
-    if (key === 'cache' && cfg.cacheSplit) {
-      for (const item of cellValues(view, 'cache')) {
-        cells.push({ key: item.labelKey, value: item.value, label: t(item.labelKey) })
-      }
-      continue
-    }
-    const labelKey = key === 'cache' && !cfg.cacheSplit ? 'cache' : key
     for (const item of cellValues(view, key)) {
-      cells.push({ key, value: item.value, label: t(labelKey) })
-      break
+      cells.push({ key, value: item.value, label: t(item.labelKey) })
     }
   }
   return cells

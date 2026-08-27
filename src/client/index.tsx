@@ -1,5 +1,5 @@
 import React from 'react'
-import { CONFIG_DEFAULTS, NS } from '../config.ts'
+import { CONFIG_DEFAULTS, NS, normalizeConfig } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
 import { OverlayRoot } from './OverlayRoot.tsx'
@@ -27,7 +27,9 @@ const DICT = {
     todayOut: '输出',
     cacheRead: '缓存读',
     cacheWrite: '缓存写',
-    cache: '缓存',
+    gridColumns: '每行显示数',
+    snapToEdge: '吸附屏幕边缘',
+    snapThreshold: '吸附阈值(px)',
     layout: '布局',
     refresh: '刷新间隔',
     speedScope: '速度统计',
@@ -41,12 +43,10 @@ const DICT = {
     configHint: '面板浮层与 设置 → 仪表盘 共享同一份配置',
     configUnavailable: '配置服务不可用，当前为只读默认值',
     master: '启用面板',
-    navLabel: '仪表盘',
+    navLabel: 'mini dashboard',
     bgTransparency: '背景透明度',
     fgTransparency: '前景内容透明度',
     speedIncludeThinking: '输出速度包含思考过程',
-    metricOrder: '指标排列',
-    openFloat: '显示悬浮窗',
     disabledHint: '面板已停用：勾选「启用面板」恢复',
     writeFailed: '写入失败',
   },
@@ -73,12 +73,10 @@ const DICT = {
     configHint: 'Float panel and Settings → Dashboard share one config',
     configUnavailable: 'Settings unavailable; read-only defaults in effect',
     master: 'Enable panel',
-    navLabel: 'Dashboard',
+    navLabel: 'mini dashboard',
     bgTransparency: 'Bg transparency',
     fgTransparency: 'Fg content transparency',
     speedIncludeThinking: 'Output speed includes reasoning',
-    metricOrder: 'Metric order',
-    openFloat: 'Show float window',
     disabledHint: 'Panel disabled: tick Enable to restore',
     writeFailed: 'Write failed',
   },
@@ -120,7 +118,8 @@ function resolveServices(ctx: CtxLike): ClientServices {
     const value = snap.status === 'ready' ? snap.value : undefined
     if (value === lastValue) return
     lastValue = value
-    cached = value === undefined ? CONFIG_DEFAULTS : { ...CONFIG_DEFAULTS, ...value }
+    const mergedBase = value === undefined ? CONFIG_DEFAULTS : { ...CONFIG_DEFAULTS, ...value }
+    cached = normalizeConfig(mergedBase)
     for (const listener of configListeners) listener()
   }
   if (scope !== undefined) ctx.effect(() => scope.subscribe(recompute))
@@ -141,7 +140,7 @@ function resolveServices(ctx: CtxLike): ClientServices {
 
   const buildMerged = (): MiniDashboardConfig => {
     if (!overrideDirty && mergedSnapshot !== null) return mergedSnapshot
-    mergedSnapshot = { ...cached, ...Object.fromEntries(localOverrides) }
+    mergedSnapshot = normalizeConfig({ ...cached, ...Object.fromEntries(localOverrides) })
     overrideDirty = false
     return mergedSnapshot
   }

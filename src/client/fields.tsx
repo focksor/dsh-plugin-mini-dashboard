@@ -72,14 +72,15 @@ export interface FieldProps {
   services: ClientServices
 }
 
-const VIS_KEYS: Array<[keyof MiniDashboardConfig, string]> = [
+const VIS_KEYS: Array<[keyof MiniDashboardConfig, MetricId]> = [
   ['activeVisible', 'active'],
   ['todaySessionsVisible', 'todaySessions'],
   ['speedInVisible', 'speedIn'],
   ['speedOutVisible', 'speedOut'],
   ['todayInVisible', 'todayIn'],
   ['todayOutVisible', 'todayOut'],
-  ['todayCacheVisible', 'cache'],
+  ['todayCacheReadVisible', 'cacheRead'],
+  ['todayCacheWriteVisible', 'cacheWrite'],
 ]
 const LABEL_BY_ID: Record<string, string> = {
   active: 'active',
@@ -97,7 +98,10 @@ const LABEL_BY_ID: Record<string, string> = {
  */
 export function SortableVisibleList({ cfg, services }: FieldProps): React.ReactElement {
   const rawOrder = cfg.metricOrder?.length ? cfg.metricOrder : METRIC_BASE_ORDER
-  const order = rawOrder.filter((id, i, arr) => arr.indexOf(id) === i)
+  const KNOWN = new Set<string>(METRIC_BASE_ORDER as readonly string[])
+  const order = rawOrder
+    .filter((id) => KNOWN.has(id))
+    .filter((id, i, arr) => arr.indexOf(id) === i)
   const [dragId, setDragId] = React.useState<MetricId | null>(null)
   const [overId, setOverId] = React.useState<MetricId | null>(null)
 
