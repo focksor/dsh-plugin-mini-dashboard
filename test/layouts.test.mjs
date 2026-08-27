@@ -54,8 +54,8 @@ test('Grid：趋势条带与数值同一行（固定宽度右对齐芯片）', a
     assert.equal(wrap.style.marginLeft, 'auto', '条带右对齐于数值行')
     assert.equal(wrap.style.flexShrink, '1')
     assert.equal(wrap.style.minWidth, '28px')
-    // 用户五次修正：条带底部恒显零位基线（底=0 的视觉锚）
-    assert.ok(wrap.style.borderBottom.includes('solid'), `应含底部零位基线 ${wrap.style.borderBottom}`)
+    // 用户七次修正（Task 3h）：恒显底边线已删除，防回归反断言
+    assert.equal(wrap.style.borderBottomWidth, '', '不应存在恒显底边线')
     const rowEl = wrap.parentElement
     assert.equal(rowEl.style.display, 'flex', '与数值同行')
     const valueSpanInRow = rowEl.querySelector('span')
