@@ -36,18 +36,18 @@ const METRIC_UNION = z.union([
   'cacheWrite',
 ])
 
-/** 趋势线时间范围档位。 */
-export type TrendRange = '1m' | '5m' | '30m' | '1h' | '5h' | '1d'
+/** 趋势线时间范围档位（2026-08-27 收缩：仅速度类可用）。 */
+export type TrendRange = '1m' | '3m' | '5m'
 
 /** 各档位对应毫秒宽。 */
 export const TREND_RANGE_MS: Record<TrendRange, number> = {
   '1m': 60_000,
+  '3m': 180_000,
   '5m': 300_000,
-  '30m': 1_800_000,
-  '1h': 3_600_000,
-  '5h': 18_000_000,
-  '1d': 86_400_000,
 }
+
+/** 允许配置趋势线的指标白名单（仅速度两类）。 */
+export const TREND_METRIC_IDS: readonly MetricId[] = ['speedIn', 'speedOut']
 
 /** 各指标趋势线默认值：速度类开 5 分钟，其余关闭（用户选定）。 */
 export const TREND_DEFAULTS: readonly ['speedIn:5m', 'speedOut:5m'] = ['speedIn:5m', 'speedOut:5m']
@@ -149,7 +149,7 @@ export function parseTrendToken(token: unknown): { id: MetricId; range: TrendRan
   if (cut <= 0 || token.indexOf(':', cut + 1) !== -1) return null
   const id = token.slice(0, cut)
   const range = token.slice(cut + 1)
-  if (!(METRIC_BASE_ORDER as readonly string[]).includes(id)) return null
+  if (!(TREND_METRIC_IDS as readonly string[]).includes(id)) return null
   if (!Object.hasOwn(TREND_RANGE_MS, range)) return null
   return { id: id as MetricId, range: range as TrendRange }
 }

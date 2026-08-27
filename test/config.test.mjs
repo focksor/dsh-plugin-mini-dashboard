@@ -35,9 +35,15 @@ test('metricTrends 默认值：速度两条', () => {
 })
 
 test('parseTrendToken 合法/非法矩阵', () => {
-  assert.deepEqual(parseTrendToken('cacheRead:1d'), { id: 'cacheRead', range: '1d' })
+  assert.deepEqual(parseTrendToken('speedIn:5m'), { id: 'speedIn', range: '5m' })
+  assert.deepEqual(parseTrendToken('speedOut:3m'), { id: 'speedOut', range: '3m' })
+  // 非速度指标整条拒绝（spec：静默丢弃）
+  assert.equal(parseTrendToken('cacheRead:1d'), null, '非速度指标')
+  assert.equal(parseTrendToken('active:1m'), null, '非速度指标')
+  // 超档位 range 拒绝
+  assert.equal(parseTrendToken('speedIn:30m'), null, '未知范围')
+  assert.equal(parseTrendToken('speedIn:9h'), null, '未知范围')
   assert.equal(parseTrendToken('banana:5m'), null, '未知指标')
-  assert.equal(parseTrendToken('active:9h'), null, '未知范围')
   assert.equal(parseTrendToken('active'), null, '缺分隔符')
   assert.equal(parseTrendToken('a:b:c'), null, '多段')
   assert.equal(parseTrendToken(null), null)
@@ -45,15 +51,23 @@ test('parseTrendToken 合法/非法矩阵', () => {
 
 test('normalizeConfig 清洗脏元素并去重保首个', () => {
   const cleaned = normalizeConfig(Config({
-    metricTrends: ['nonsense', 'active:9h', 'speedIn:5m', 'speedIn:1m', 'todayOut:1h'],
+    metricTrends: [
+      'nonsense', 'active:9h', 'cacheRead:5m', 'todayOut:1h',
+      'speedIn:5m', 'speedIn:1m', 'speedIn:30m',
+    ],
   }))
-  assert.deepEqual(cleaned.metricTrends, ['speedIn:5m', 'todayOut:1h'])
+  assert.deepEqual(cleaned.metricTrends, ['speedIn:5m'])
 })
 
 test('非数组 metricTrends 清洗为空且不抛', () => {
   const bogus = { ...CONFIG_DEFAULTS, metricTrends: 'oops' }
   assert.doesNotThrow(() => normalizeConfig(bogus))
   assert.deepEqual(normalizeConfig(bogus).metricTrends, [])
+})
+
+test('新建档位 3m 属于合法范围', () => {
+  const cleaned = normalizeConfig(Config({ metricTrends: ['speedOut:3m'] }))
+  assert.deepEqual(cleaned.metricTrends, ['speedOut:3m'])
 })
 
 test('trendMap 输出指标→范围映射且容忍缺失字段', () => {
