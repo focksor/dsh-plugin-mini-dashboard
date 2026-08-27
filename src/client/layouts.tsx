@@ -169,7 +169,7 @@ export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactEleme
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cfg.gridColumns}, minmax(0, 1fr))`, gap: 4 }}>
       {cells.map((cell) => (
         <div key={cell.key} style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, minWidth: 0 }}>
             <span style={valueStyle}>{cell.value}</span>
             <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true}
               style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 0 }} />

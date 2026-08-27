@@ -57,6 +57,7 @@ test('Grid：趋势条带与数值同一行（固定宽度右对齐芯片）', a
     assert.equal(rowEl.style.display, 'flex', '与数值同行')
     const valueSpanInRow = rowEl.querySelector('span')
     assert.notEqual(valueSpanInRow, null, '数值与条带同一父容器')
+    assert.equal(rowEl.style.alignItems, 'flex-end', '条带底边对齐文字底边')
     const svgInStrip = wrap.querySelector('svg')
     assert.equal(svgInStrip.querySelectorAll('path').length, 2)
     assert.equal(svgInStrip.getAttribute('preserveAspectRatio'), 'none')
