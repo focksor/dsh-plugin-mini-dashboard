@@ -3,6 +3,7 @@ import { CONFIG_DEFAULTS, NS } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
 import { Panel } from './Panel.tsx'
+import { SettingsPage } from './SettingsPage.tsx'
 
 export const name = 'dsh-mini-dashboard'
 /** cordis timer 是硬依赖（刷新节拍 ctx.interval）。 */
@@ -36,8 +37,11 @@ const DICT = {
     compact: '单行',
     grid: '卡片',
     detail: '列表',
-    configHint: '完整配置见 设置 → mini-dashboard',
+    configHint: '完整配置见 设置 → 仪表盘',
     configUnavailable: '配置服务不可用，当前为只读默认值',
+    master: '启用面板',
+    navLabel: '仪表盘',
+    collapsedMaster: '折叠时显示（rail）',
   },
   en: {
     active: 'Active',
@@ -60,8 +64,11 @@ const DICT = {
     compact: 'Compact',
     grid: 'Grid',
     detail: 'List',
-    configHint: 'Full options in Settings → mini-dashboard',
+    configHint: 'Full options in Settings → Dashboard',
     configUnavailable: 'Settings unavailable; read-only defaults in effect',
+    master: 'Enable panel',
+    navLabel: 'Dashboard',
+    collapsedMaster: 'Show on collapsed rail',
   },
 } as const
 
@@ -146,6 +153,14 @@ export function apply(ctx: CtxLike): void {
           wide: (props as { wide?: boolean } | null)?.wide === true,
           services,
         }),
+    )
+  })
+
+  // 内置「设置」对话框的 mini-dashboard 页面（仅注册命名空间不会自动出现导航项）
+  slots.inject('settings.section', () => {
+    slots.register(
+      { name: 'settings.section', id: 'mini-dashboard', order: 60, label: services.t('navLabel') },
+      () => React.createElement(SettingsPage, { services }),
     )
   })
 }

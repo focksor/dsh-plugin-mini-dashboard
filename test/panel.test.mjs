@@ -127,3 +127,26 @@ test('显隐开关关闭后对应指标消失；cacheSplit 拆分两行', async 
     assert.ok(p.container.textContent.includes('#cacheWrite'))
   } finally { await p.unmount() }
 })
+
+
+test('collapsedEnabled 开启后 rail 渲染单列迷你视图（独立显隐）', async () => {
+  const { services } = makeServices({ collapsedEnabled: true, collapsedSpeedInVisible: true })
+  const p = await renderPanel(services, false)
+  try {
+    const rail = p.container.querySelector('.dsh-mdb-rail')
+    assert.ok(rail, '存在 rail 视图')
+    assert.ok(rail.textContent.includes('#active'), '默认含活跃')
+    assert.ok(rail.textContent.includes('#speedIn'), '折叠侧速度独立开启生效')
+    assert.equal(p.container.querySelector('.dsh-mdb-gear'), null, 'rail 无齿轮')
+    assert.ok(!rail.textContent.includes('#cacheRead') || !rail.textContent.includes('800'), '折叠侧缓存默认关闭')
+  } finally { await p.unmount() }
+})
+
+test('标题为 dashboard', async () => {
+  const { services } = makeServices()
+  const p = await renderPanel(services)
+  try {
+    assert.ok(p.container.textContent.includes('dashboard'))
+    assert.ok(!p.container.textContent.includes('>DSH<'))
+  } finally { await p.unmount() }
+})

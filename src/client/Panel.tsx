@@ -8,7 +8,7 @@ import {
   type RowLike,
 } from '../core/stats.ts'
 import type { ClientServices } from './services.ts'
-import { CompactLayout, DetailLayout, GridLayout } from './layouts.tsx'
+import { CompactLayout, DetailLayout, GridLayout, RailLayout } from './layouts.tsx'
 import { GearPopover } from './GearPopover.tsx'
 
 const EMPTY_LIST: { ids: readonly string[]; byId: Record<string, RowLike>; current: string | undefined } = {
@@ -64,7 +64,7 @@ export function Panel({ wide, services }: PanelProps): React.ReactElement | null
   // 每个 tick 推一次累计采样；speedScope/当前会话切换时重置窗口基线
   useEffect(() => {
     const speed = speedRef.current
-    if (speed === null || !cfg.enabled || !wide || sessions === undefined) return
+    if (speed === null || !cfg.enabled || sessions === undefined) return
     const scopeKey = `${cfg.speedScope}:${listSnapshot.current ?? ''}`
     if (scopeKeyRef.current !== scopeKey) {
       speed.reset()
@@ -79,12 +79,25 @@ export function Panel({ wide, services }: PanelProps): React.ReactElement | null
     speed.push(Date.now(), cum.inTotal, cum.outTotal)
   })
 
-  if (!wide || !cfg.enabled || sessions === undefined) return null
+  const allRowsForView = Object.values(listSnapshot.byId)
+  const visibleForView = visibleRows(allRowsForView, cfg)
+  const ratesForView = speedRef.current.rates()
+  const view = buildView(visibleForView, ratesForView, Date.now())
 
-  const all = Object.values(listSnapshot.byId)
-  const vis = visibleRows(all, cfg)
-  const rates = speedRef.current.rates()
-  const view = buildView(vis, rates, Date.now())
+  if (!cfg.enabled || sessions === undefined) return null
+  if (!wide) {
+    // 折叠 rail：默认隐藏，开启 collapsedEnabled 后显示单列迷你视图
+    if (!cfg.collapsedEnabled) return null
+    return (
+      <div
+        className="dsh-mdb-root dsh-mdb-rail-wrap"
+        style={{ width: '100%', display: 'flex', justifyContent: 'center', color: 'inherit', fontSize: 9 }}
+      >
+        <RailLayout view={view} cfg={cfg} t={services.t} />
+      </div>
+    )
+  }
+
   const body =
     cfg.layout === 'compact' ? (
       <CompactLayout view={view} cfg={cfg} t={services.t} />
@@ -99,6 +112,9 @@ export function Panel({ wide, services }: PanelProps): React.ReactElement | null
       className="dsh-mdb-root"
       style={{
         position: 'relative',
+        width: '100%',
+        minWidth: 0,
+        flex: '1 1 auto',
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
@@ -107,11 +123,10 @@ export function Panel({ wide, services }: PanelProps): React.ReactElement | null
         borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)',
         fontSize: 12,
         color: 'inherit',
-        minWidth: 0,
       }}
     >
       <div style={{ ...cellStyle, justifyContent: 'space-between' }}>
-        <span style={{ opacity: 0.5, fontSize: 10, letterSpacing: 0.5 }}>DSH</span>
+        <span style={{ opacity: 0.5, fontSize: 10, letterSpacing: 0.5 }}>dashboard</span>
         <button
           type="button"
           className="dsh-mdb-gear"

@@ -60,20 +60,33 @@ function makeCtx(opts = {}) {
   return ctx
 }
 
+function findReg(ctx, name) {
+  return ctx._registered.find((r) => r.name === name)
+}
+
 test('注册进 sidebar.footer.action 且 id/order 正确', () => {
   const ctx = makeCtx()
   mod.apply(ctx)
-  assert.equal(ctx._registered.length, 1)
-  assert.equal(ctx._registered[0].name, 'sidebar.footer.action')
-  assert.equal(ctx._registered[0].id, 'mini-dashboard')
-  assert.equal(ctx._registered[0].order, 10)
+  const reg = findReg(ctx, 'sidebar.footer.action')
+  assert.ok(reg, '存在 footer 注册')
+  assert.equal(reg.id, 'mini-dashboard')
+  assert.equal(reg.order, 10)
+})
+
+test('注册 settings.section 设置页（label 为仪表盘）', () => {
+  const ctx = makeCtx()
+  mod.apply(ctx)
+  const reg = findReg(ctx, 'settings.section')
+  assert.ok(reg, '存在设置页注册')
+  assert.equal(reg.id, 'mini-dashboard')
+  assert.equal(reg.label, 'zh:navLabel')
 })
 
 test('bind 到 mini-dashboard 命名空间并合并用户值', () => {
   const ctx = makeCtx()
   mod.apply(ctx)
   assert.deepEqual(ctx._boundSpecs, [{ namespace: 'mini-dashboard' }])
-  const comp = ctx._registered[0].component
+  const comp = findReg(ctx, 'sidebar.footer.action').component
   const el = comp({ wide: true })
   const cfg = el.props.services.getConfig()
   assert.equal(cfg.layout, 'detail')
@@ -83,7 +96,7 @@ test('bind 到 mini-dashboard 命名空间并合并用户值', () => {
 test('缺 settingsScope 时退回默认值且不可写', () => {
   const ctx = makeCtx({ hasSettingsScope: false })
   mod.apply(ctx)
-  const el = ctx._registered[0].component({ wide: true })
+  const el = findReg(ctx, 'sidebar.footer.action').component({ wide: true })
   const services = el.props.services
   assert.equal(services.configWritable, false)
   assert.deepEqual(services.getConfig(), CONFIG_DEFAULTS)
@@ -104,8 +117,8 @@ test('缺 locale 时用内置中文兜底；有 locale 时走 bind', () => {
 test('缺 sessions 服务时面板仍注册（sessions 为 undefined）', () => {
   const ctx = makeCtx({ hasSessions: false })
   mod.apply(ctx)
-  assert.equal(ctx._registered.length, 1)
-  assert.equal(ctx._registered[0].component({ wide: true }).props.services.sessions, undefined)
+  assert.equal(ctx._registered.filter((r) => r.name === 'sidebar.footer.action').length, 1)
+  assert.equal(findReg(ctx, 'sidebar.footer.action').component({ wide: true }).props.services.sessions, undefined)
 })
 
 test('缺 slots 服务时不注册', () => {

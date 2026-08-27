@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery'
 /** settings 命名空间：宿主注册与客户端 bind 共用的唯一标识。 */
 export const NS = 'mini-dashboard'
 
-/** 仪表盘完整配置（13 个扁平字段；settings 写路径 set(field, value) 只接受顶层标量）。 */
+/** 仪表盘完整配置（扁平字段；settings 写路径 set(field, value) 只接受顶层标量）。 */
 export interface MiniDashboardConfig {
   enabled: boolean
   layout: 'compact' | 'grid' | 'detail'
@@ -18,6 +18,15 @@ export interface MiniDashboardConfig {
   todayInVisible: boolean
   todayOutVisible: boolean
   todayCacheVisible: boolean
+  /** 折叠为 56px rail 时显示单列狭长迷你视图 */
+  collapsedEnabled: boolean
+  collapsedActiveVisible: boolean
+  collapsedTodaySessionsVisible: boolean
+  collapsedSpeedInVisible: boolean
+  collapsedSpeedOutVisible: boolean
+  collapsedTodayInVisible: boolean
+  collapsedTodayOutVisible: boolean
+  collapsedCacheVisible: boolean
 }
 
 export const CONFIG_DEFAULTS: MiniDashboardConfig = {
@@ -34,6 +43,14 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   todayInVisible: true,
   todayOutVisible: true,
   todayCacheVisible: true,
+  collapsedEnabled: false,
+  collapsedActiveVisible: true,
+  collapsedTodaySessionsVisible: true,
+  collapsedSpeedInVisible: false,
+  collapsedSpeedOutVisible: false,
+  collapsedTodayInVisible: false,
+  collapsedTodayOutVisible: false,
+  collapsedCacheVisible: false,
 }
 
 export const Config = z.object({
@@ -50,4 +67,12 @@ export const Config = z.object({
   todayInVisible: z.boolean().default(true),
   todayOutVisible: z.boolean().default(true),
   todayCacheVisible: z.boolean().default(true),
+  collapsedEnabled: z.boolean().default(false),
+  collapsedActiveVisible: z.boolean().default(true),
+  collapsedTodaySessionsVisible: z.boolean().default(true),
+  collapsedSpeedInVisible: z.boolean().default(false),
+  collapsedSpeedOutVisible: z.boolean().default(false),
+  collapsedTodayInVisible: z.boolean().default(false),
+  collapsedTodayOutVisible: z.boolean().default(false),
+  collapsedCacheVisible: z.boolean().default(false),
 })

@@ -50,6 +50,17 @@ await build({
   jsx: 'automatic',
   external: ['react', 'react/jsx-runtime', 'react-dom/client'],
 })
+// SettingsPage 独立副本
+await build({
+  entryPoints: ['src/client/SettingsPage.tsx'],
+  outfile: '.testout/settings-page.mjs',
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  jsx: 'automatic',
+  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+})
 // GearPopover 独立副本
 await build({
   entryPoints: ['src/client/GearPopover.tsx'],

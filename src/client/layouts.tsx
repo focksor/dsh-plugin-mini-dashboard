@@ -24,19 +24,71 @@ const rowStyle: React.CSSProperties = {
   minWidth: 0,
 }
 
+interface MetricCell {
+  key: string
+  value: string
+  label: string
+}
+
+const FLAG_PAIRS: Array<[string, keyof MiniDashboardConfig, keyof MiniDashboardConfig]> = [
+  ['active', 'activeVisible', 'collapsedActiveVisible'],
+  ['todaySessions', 'todaySessionsVisible', 'collapsedTodaySessionsVisible'],
+  ['speedIn', 'speedInVisible', 'collapsedSpeedInVisible'],
+  ['speedOut', 'speedOutVisible', 'collapsedSpeedOutVisible'],
+  ['todayIn', 'todayInVisible', 'collapsedTodayInVisible'],
+  ['todayOut', 'todayOutVisible', 'collapsedTodayOutVisible'],
+]
+
+function cellValues(view: DashView, key: string): Array<{ labelKey: string; value: string }> {
+  switch (key) {
+    case 'active': return [{ labelKey: 'active', value: String(view.activeCount) }]
+    case 'todaySessions': return [{ labelKey: 'todaySessions', value: String(view.todayCount) }]
+    case 'speedIn': return [{ labelKey: 'speedIn', value: formatRate(view.speedIn) }]
+    case 'speedOut': return [{ labelKey: 'speedOut', value: formatRate(view.speedOut) }]
+    case 'todayIn': return [{ labelKey: 'todayIn', value: formatTokens(view.todayIn) }]
+    case 'todayOut': return [{ labelKey: 'todayOut', value: formatTokens(view.todayOut) }]
+    case 'cache':
+      return [
+        { labelKey: 'cacheRead', value: formatTokens(view.todayCacheRead) },
+        { labelKey: 'cacheWrite', value: formatTokens(view.todayCacheWrite) },
+      ]
+    default: return []
+  }
+}
+
+/** 按显隐开关（展开态或折叠态前缀）产出指标格。 */
+export function metricCells(view: DashView, cfg: MiniDashboardConfig, t: LayoutProps['t'], collapsed: boolean): MetricCell[] {
+  const cells: MetricCell[] = []
+  const pushOne = (key: string, flagOn: boolean) => {
+    if (!flagOn) return
+    if (key === 'cache') {
+      if (cfg.cacheSplit) {
+        for (const item of cellValues(view, 'cache')) {
+          cells.push({ key: item.labelKey, value: item.value, label: t(item.labelKey) })
+        }
+      } else {
+        cells.push({
+          key: 'cache',
+          value: formatTokens(view.todayCacheRead + view.todayCacheWrite),
+          label: t('cache'),
+        })
+      }
+      return
+    }
+    for (const item of cellValues(view, key)) {
+      cells.push({ key, value: item.value, label: t(item.labelKey) })
+    }
+  }
+  for (const [key, expandedFlag, collapsedFlag] of FLAG_PAIRS) {
+    pushOne(key, Boolean(cfg[collapsed ? collapsedFlag : expandedFlag]))
+  }
+  pushOne('cache', Boolean(cfg[collapsed ? 'collapsedCacheVisible' : 'todayCacheVisible']))
+  return cells
+}
+
 /** 紧凑单行：所有启用的指标内联一行，超出省略。 */
 export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
-  const parts: string[] = []
-  if (cfg.activeVisible) parts.push(`${t('active')} ${view.activeCount}`)
-  if (cfg.todaySessionsVisible) parts.push(`${t('todaySessions')} ${view.todayCount}`)
-  if (cfg.speedInVisible) parts.push(`↑${formatRate(view.speedIn)}`)
-  if (cfg.speedOutVisible) parts.push(`↓${formatRate(view.speedOut)}`)
-  if (cfg.todayInVisible) parts.push(`↑${formatTokens(view.todayIn)}`)
-  if (cfg.todayOutVisible) parts.push(`↓${formatTokens(view.todayOut)}`)
-  const cache = cfg.cacheSplit
-    ? `${formatTokens(view.todayCacheRead)}+${formatTokens(view.todayCacheWrite)}`
-    : formatTokens(view.todayCacheRead + view.todayCacheWrite)
-  if (cfg.todayCacheVisible) parts.push(`⛁${cache}`)
+  const parts = metricCells(view, cfg, t, false).map((cell) => `${cell.label} ${cell.value}`)
   return (
     <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
       {parts.join(' · ')}
@@ -46,31 +98,12 @@ export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement
 
 /** 网格卡片：2 列迷你卡片，数值大字 + 标签小字，按显隐自动重排。 */
 export function GridLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
-  const cells: Array<{ label: string; value: string }> = []
-  if (cfg.activeVisible) cells.push({ label: t('active'), value: String(view.activeCount) })
-  if (cfg.todaySessionsVisible) cells.push({ label: t('todaySessions'), value: String(view.todayCount) })
-  if (cfg.speedInVisible) cells.push({ label: t('speedIn'), value: formatRate(view.speedIn) })
-  if (cfg.speedOutVisible) cells.push({ label: t('speedOut'), value: formatRate(view.speedOut) })
-  if (cfg.todayInVisible) cells.push({ label: t('todayIn'), value: formatTokens(view.todayIn) })
-  if (cfg.todayOutVisible) cells.push({ label: t('todayOut'), value: formatTokens(view.todayOut) })
-  if (cfg.todayCacheVisible) {
-    if (cfg.cacheSplit) {
-      cells.push(
-        { label: t('cacheRead'), value: formatTokens(view.todayCacheRead) },
-        { label: t('cacheWrite'), value: formatTokens(view.todayCacheWrite) },
-      )
-    } else {
-      cells.push({
-        label: t('cache'),
-        value: formatTokens(view.todayCacheRead + view.todayCacheWrite),
-      })
-    }
-  }
+  const cells = metricCells(view, cfg, t, false)
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
       {cells.map((cell) => (
         <div
-          key={cell.label}
+          key={cell.key}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -91,32 +124,44 @@ export function GridLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
 
 /** 详细列表：每指标一行「标签 …… 数值」。 */
 export function DetailLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
-  const rows: Array<{ label: string; value: string }> = []
-  if (cfg.activeVisible) rows.push({ label: t('active'), value: String(view.activeCount) })
-  if (cfg.todaySessionsVisible) rows.push({ label: t('todaySessions'), value: String(view.todayCount) })
-  if (cfg.speedInVisible) rows.push({ label: t('speedIn'), value: formatRate(view.speedIn) })
-  if (cfg.speedOutVisible) rows.push({ label: t('speedOut'), value: formatRate(view.speedOut) })
-  if (cfg.todayInVisible) rows.push({ label: t('todayIn'), value: formatTokens(view.todayIn) })
-  if (cfg.todayOutVisible) rows.push({ label: t('todayOut'), value: formatTokens(view.todayOut) })
-  if (cfg.todayCacheVisible && !cfg.cacheSplit) {
-    rows.push({
-      label: t('cache'),
-      value: formatTokens(view.todayCacheRead + view.todayCacheWrite),
-    })
-  }
-  if (cfg.todayCacheVisible && cfg.cacheSplit) {
-    rows.push(
-      { label: t('cacheRead'), value: formatTokens(view.todayCacheRead) },
-      { label: t('cacheWrite'), value: formatTokens(view.todayCacheWrite) },
-    )
-  }
+  const cells = metricCells(view, cfg, t, false)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      {rows.map((row) => (
-        <div key={row.label} style={rowStyle}>
-          <span style={labelStyle}>{row.label}</span>
+      {cells.map((cell) => (
+        <div key={cell.key} style={rowStyle}>
+          <span style={labelStyle}>{cell.label}</span>
           <span style={{ flex: 1, borderBottom: '1px dotted color-mix(in srgb, currentColor 25%, transparent)' }} />
-          <span style={valueStyle}>{row.value}</span>
+          <span style={valueStyle}>{cell.value}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** 折叠 rail 单列狭长视图：竖排微缩指标，无标题无齿轮。 */
+export function RailLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
+  const cells = metricCells(view, cfg, t, true)
+  if (cells.length === 0) return <></>
+  return (
+    <div
+      className="dsh-mdb-rail"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 4,
+        width: '100%',
+        padding: '4px 0',
+        fontSize: 9,
+        color: 'inherit',
+      }}
+    >
+      {cells.map((cell) => (
+        <div key={cell.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.2, maxWidth: '100%' }}>
+          <span style={{ ...valueStyle, fontSize: 10 }}>{cell.value}</span>
+          <span style={{ ...labelStyle, fontSize: 8, opacity: 0.45, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 48 }}>
+            {cell.label}
+          </span>
         </div>
       ))}
     </div>
