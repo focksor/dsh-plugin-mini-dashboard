@@ -72,5 +72,16 @@ await build({
   jsx: 'automatic',
   external: ['react', 'react/jsx-runtime', 'react-dom/client'],
 })
+// Layouts 独立副本：sparkline 渲染冒烟
+await build({
+  entryPoints: ['src/client/layouts.tsx'],
+  outfile: '.testout/layouts.mjs',
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  jsx: 'automatic',
+  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+})
 
 console.log('build ok')

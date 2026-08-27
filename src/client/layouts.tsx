@@ -1,11 +1,16 @@
+import { useId } from 'react'
 import type { MiniDashboardConfig, MetricId } from '../config.ts'
+import { TREND_RANGE_MS, trendMap } from '../config.ts'
 import { formatRate, formatTokens } from '../core/format.ts'
 import type { DashView } from '../core/stats.ts'
+import { sparkPaths, type TrendBuffer } from '../core/trend.ts'
 
 export interface LayoutProps {
   view: DashView
   cfg: MiniDashboardConfig
   t: (key: string) => string
+  /** 趋势序列缓冲；compact 布局不消费。跨 bundle 按结构使用，禁止 instanceof。 */
+  buf?: TrendBuffer
 }
 
 const labelStyle: React.CSSProperties = {
@@ -67,6 +72,65 @@ export function metricCells(view: DashView, cfg: MiniDashboardConfig, t: LayoutP
   return cells
 }
 
+/** 与 core/trend.ts 的 viewSample 固定顺序一致。 */
+function INDEX_OF_TREND(id: MetricId): number {
+  switch (id) {
+    case 'active': return 0
+    case 'todaySessions': return 1
+    case 'speedIn': return 2
+    case 'speedOut': return 3
+    case 'todayIn': return 4
+    case 'todayOut': return 5
+    case 'cacheRead': return 6
+    case 'cacheWrite': return 7
+  }
+}
+
+/** 单指标背景 sparkline；无配置或窗口内不足 2 点渲染 null。 */
+export function TrendSpark({ cfg, buf, metricKey, area }: {
+  cfg: MiniDashboardConfig
+  buf?: TrendBuffer
+  metricKey: MetricId
+  area: boolean
+}): React.ReactElement | null {
+  // useId 必须先于任何早退调用，保证钩子顺序稳定
+  const gid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const range = trendMap(cfg).get(metricKey)
+  if (range === undefined || buf === undefined) return null
+  const now = Date.now()
+  const rangeMs = TREND_RANGE_MS[range]
+  const paths = sparkPaths(buf.series(INDEX_OF_TREND(metricKey), rangeMs, now), rangeMs, now)
+  if (paths.line === '') return null
+  return (
+    <svg
+      aria-hidden
+      className="dsh-mdb-trend"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+    >
+      {area ? (
+        <>
+          <defs>
+            <linearGradient id={`dsh-mdb-tg-${gid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="color-mix(in srgb, currentColor 14%, transparent)" />
+              <stop offset="1" stopColor="transparent" />
+            </linearGradient>
+          </defs>
+          <path d={paths.area} fill={`url(#dsh-mdb-tg-${gid})`} stroke="none" />
+        </>
+      ) : null}
+      <path
+        d={paths.line}
+        fill="none"
+        stroke="color-mix(in srgb, currentColor 45%, transparent)"
+        strokeWidth={1}
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  )
+}
+
 /** 紧凑单行。 */
 export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
   const parts = metricCells(view, cfg, t).map((c) => `${c.label} ${c.value}`)
@@ -77,8 +141,8 @@ export function CompactLayout({ view, cfg, t }: LayoutProps): React.ReactElement
   )
 }
 
-/** 网格卡片：列数可配置，格子按 metricOrder 排列。 */
-export function GridLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
+/** 网格卡片：列数可配置，格子按 metricOrder 排列；配置了趋势的卡背景垫 sparkline。 */
+export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cfg.gridColumns}, minmax(0, 1fr))`, gap: 4 }}>
@@ -86,6 +150,8 @@ export function GridLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
         <div
           key={cell.key}
           style={{
+            position: 'relative',
+            overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column',
             gap: 1,
@@ -95,24 +161,26 @@ export function GridLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
             minWidth: 0,
           }}
         >
-          <span style={valueStyle}>{cell.value}</span>
-          <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
+          <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true} />
+          <span style={{ ...valueStyle, position: 'relative' }}>{cell.value}</span>
+          <span style={{ ...labelStyle, position: 'relative', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
         </div>
       ))}
     </div>
   )
 }
 
-/** 详细列表：每指标一行「标签 …… 数值」。 */
-export function DetailLayout({ view, cfg, t }: LayoutProps): React.ReactElement {
+/** 详细列表：每指标一行「标签 …… 数值」，背景垫仅描边的 sparkline。 */
+export function DetailLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
       {cells.map((cell) => (
-        <div key={cell.key} style={rowStyle}>
-          <span style={labelStyle}>{cell.label}</span>
+        <div key={cell.key} style={{ ...rowStyle, position: 'relative' }}>
+          <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={false} />
+          <span style={{ ...labelStyle, position: 'relative' }}>{cell.label}</span>
           <span style={{ flex: 1, borderBottom: '1px dotted color-mix(in srgb, currentColor 25%, transparent)' }} />
-          <span style={valueStyle}>{cell.value}</span>
+          <span style={{ ...valueStyle, position: 'relative' }}>{cell.value}</span>
         </div>
       ))}
     </div>
