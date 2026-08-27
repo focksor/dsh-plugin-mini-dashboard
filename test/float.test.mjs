@@ -120,7 +120,6 @@ test('enabled=false 悬浮窗隐藏；setEnabled 后恢复', async () => {
   try {
     assert.equal(p.container.querySelector('.dsh-mdb-float'), null)
     await act(async () => m.setValue({ ...m.services.getConfig(), enabled: true }))
-    console.log('DBG11 html-len', p.container.innerHTML.length)
     assert.ok(p.container.querySelector('.dsh-mdb-float'))
   } finally { await p.unmount() }
 })
@@ -191,7 +190,6 @@ test('#8 指标按 metricOrder 排列渲染', async () => {
   const p = await renderOverlay(m.services)
   try {
     const text = p.container.querySelector('.dsh-mdb-float').textContent
-    console.log('DBG14 len', text.length, JSON.stringify(text.slice(0, 200)))
     const iTodayOut = text.indexOf('#todayOut')
     const iActive = text.indexOf('#active')
     assert.ok(iTodayOut > -1 && iActive > -1, `指标齐全: ${text}`)
@@ -492,7 +490,9 @@ test('#trend 默认速度两指标 @5m：两次喂样后格内出现趋势 svg',
     const p = await renderOverlay(m.services)
     try {
       assert.equal(p.container.querySelectorAll('.dsh-mdb-trend').length, 0, '单点样本不画线')
-      // 推进时钟越过 refreshMs(2000) 节流并驱动一次渲染节拍 → 第二个采样点
+      // 首拍无视图不采样（挂载时 latestViewRef.current 仍为 null，且不推进节流基线）
+      await act(async () => { mock.timers.tick(2_000); m.tick() })
+      // 第二拍：推进时钟越过 refreshMs(2000) 节流并驱动一次渲染节拍 → 第二个采样点成线
       await act(async () => { mock.timers.tick(2_000); m.tick() })
       const strips = p.container.querySelectorAll('.dsh-mdb-trend')
       assert.equal(strips.length, 2, `speedIn/speedOut 各一条带，实际 ${strips.length}`)

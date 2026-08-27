@@ -24,18 +24,6 @@ const EMPTY_LIST: { ids: readonly string[]; byId: Record<string, RowLike>; curre
   current: undefined,
 }
 
-// sessions 缺失时的零视图：趋势采样挂在常驻钩子上，需要在无数据期也产出合法样本。
-const EMPTY_VIEW: DashView = {
-  activeCount: 0,
-  todayCount: 0,
-  todayIn: 0,
-  todayOut: 0,
-  todayCacheRead: 0,
-  todayCacheWrite: 0,
-  speedIn: 0,
-  speedOut: 0,
-}
-
 function clamp(n: number, lo: number, hi: number): number {
   return Math.min(Math.max(n, lo), hi)
 }
@@ -133,13 +121,17 @@ export function useDashboardView(services: ClientServices): {
       }
     }
 
-    // 趋势采样：跟随渲染节拍、严格按 refreshMs 节流（节拍间的快照噪声渲染不采样）；总开关停用时暂停。
-    // 首拍必采样（lastPushAtRef 起于 -Infinity）；此处 view 尚未组出，取上一拍已记录的最新视图
-    // （首拍退化为 EMPTY_VIEW），对趋势线而言一拍滞后不可见。
+    // 趋势采样：跟随渲染节拍、严格按 refreshMs 节流；视图未就绪的首拍跳过且不推进节流基线
     const tNow = Date.now()
-    if (cfgSafe.enabled && sessions !== undefined && tNow - lastPushAtRef.current >= cfgSafe.refreshMs) {
+    const pendingView = latestViewRef.current
+    if (
+      cfgSafe.enabled &&
+      sessions !== undefined &&
+      pendingView !== null &&
+      tNow - lastPushAtRef.current >= cfgSafe.refreshMs
+    ) {
       lastPushAtRef.current = tNow
-      bufRef.current?.push(tNow, viewSample(latestViewRef.current ?? EMPTY_VIEW))
+      bufRef.current?.push(tNow, viewSample(pendingView))
     }
   }
 
