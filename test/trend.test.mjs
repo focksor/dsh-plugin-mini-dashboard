@@ -2,74 +2,64 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   TrendBuffer, viewSample, sparkPaths,
-  RAW_KEEP_MS, BUCKET_MS, COARSE_KEEP_MS,
+  RAW_KEEP_MS, MAX_RAW_POINTS,
 } from '../src/core/trend.ts'
 import { buildView } from '../src/core/stats.ts'
 
-const N8 = (a) => [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0, a[3] ?? 0, a[4] ?? 0, a[5] ?? 0, a[6] ?? 0, a[7] ?? 0]
+// ===== viewSample：2 维向量 [speedIn, speedOut] =====
 
-test('viewSample 与 DashView 字段一一对应', () => {
+test('viewSample 只取速度两字段', () => {
   const view = buildView([], { inPerSec: 1.5, outPerSec: 2.5 }, Date.now())
-  assert.deepEqual(viewSample(view), [0, 0, 1.5, 2.5, 0, 0, 0, 0])
-})
-
-test('原始层保留 35 分钟内全分辨率', () => {
-  const buf = new TrendBuffer()
-  const T0 = 1_800_000_000_000
-  for (let i = 0; i < 10; i++) buf.push(T0 + i * 1000, N8([i]))
-  // 窗口 30min：10 点全部保留
-  assert.equal(buf.series(0, 30 * 60_000, T0 + 9000).length, 10)
-})
-
-test('超龄点折入 5 分钟聚合桶，桶代表时刻取中点', () => {
-  const buf = new TrendBuffer()
-  const T0 = 1_800_000_000_000 - 40 * 60_000 // 基准前移，制造超龄
-  // 同一 5 分钟桶内的三点：t=…00/60/120s
-  buf.push(T0, N8([4]))           // 桶 idx = floor(T0/BW)
-  buf.push(T0 + 60_000, N8([6]))
-  buf.push(T0 + 120_000, N8([8]))
-  buf.push(T0 + 40 * 60_000, N8([1])) // 新鲜点推进 fold
-  const pts = buf.series(0, COARSE_KEEP_MS, T0 + 40 * 60_000)
-  const coarse = pts.filter((p) => p.t < T0 + 40 * 60_000)
-  assert.equal(coarse.length, 1)
-  const mid = Math.floor((T0 / BUCKET_MS) * BUCKET_MS + BUCKET_MS / 2)
-  assert.equal(coarse[0].t, mid)
-  assert.equal(coarse[0].v, 6) // (4+6+8)/3
-})
-
-test('series 六档窗口裁剪正确且区间外点不出现', () => {
-  const buf = new TrendBuffer()
-  const NOW = 1_800_000_000_000
-  buf.push(NOW - 90 * 60_000, N8([9]))   // 只属于 1h 以上窗口
-  buf.push(NOW - 40 * 60_000, N8([7]))   // 属于 1h/5h/1d
-  buf.push(NOW - 30_000, N8([5]))
-  buf.push(NOW, N8([1]))
-  assert.equal(buf.series(0, 60_000, NOW).map((p) => p.v).join(','), '5,1')
-  assert.ok(buf.series(0, 5 * 60_000, NOW).every((p) => p.t >= NOW - 300_000))
-  assert.equal(buf.series(0, 86_400_000, NOW).length, 4)
-})
-
-test('长跑内存有界（模拟 36 小时 @1 分钟采样）', () => {
-  const buf = new TrendBuffer()
-  const base = 1_800_000_000_000
-  let t = base
-  for (; t < base + 36 * 3_600_000; t += 60_000) buf.push(t, N8([t % 7]))
-  const total = buf.series(0, COARSE_KEEP_MS, t).length
-  assert.ok(total <= 24 * 12 + 36, `层数上限=${total}`) // 288 桶 + 35min 原始点余量
+  assert.deepEqual(viewSample(view), [1.5, 2.5])
 })
 
 test('非有限值按 0 折入；坏索引返回空', () => {
   const buf = new TrendBuffer()
-  buf.push(1000, [NaN, undefined, Infinity, 0, 0, 0, 5, 6])
-  // 修复注：series 合约为标量 v（Array<{t,v:number}>，见测试 3/4 的用法），
-  // 逐指标取值后按原断言的切片形态核对「前三位折 0、第 7/8 位保真」。
-  assert.equal(buf.series(0, 60_000, 2000).length, 1)
-  const vec = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => buf.series(i, 60_000, 2000)[0]?.v)
-  assert.deepEqual(vec.slice(0, 3), [0, 0, 0])
-  assert.deepEqual(vec.slice(6), [5, 6])
-  assert.deepEqual(buf.series(9, 60_000, 2000), [])
+  buf.push(1000, [NaN, Infinity])
+  assert.equal(buf.series(0, 60_000, 2000)[0]?.v, 0)
+  assert.equal(buf.series(1, 60_000, 2000)[0]?.v, 0)
+  assert.deepEqual(buf.series(2, 60_000, 2000), [], '越界索引')
   assert.deepEqual(buf.series(-1, 60_000, 2000), [])
 })
+
+// ===== 单层原始点：窗口裁剪与超龄即弃 =====
+
+test('窗口内全分辨率保留，区间外点不出现', () => {
+  const buf = new TrendBuffer()
+  const NOW = 1_800_000_000_000
+  buf.push(NOW - 310_000, [9, 0])   // 仅出 5m 窗口（310s ∈ (5m,6m] 余量带）
+  buf.push(NOW - 120_000, [7, 1])   // 入 3m 与 5m
+  buf.push(NOW - 30_000, [5, 2])    // 入 1m
+  buf.push(NOW, [1, 3])
+  assert.equal(buf.series(0, 60_000, NOW).map((p) => p.v).join(','), '5,1')
+  assert.equal(buf.series(0, 180_000, NOW).length, 3)
+  assert.equal(buf.series(0, 300_000, NOW).length, 3)
+  assert.ok(buf.series(1, 300_000, NOW).every((p) => p.t >= NOW - 300_000))
+})
+
+test(`超出 RAW_KEEP(${6}min) 的点弹出即弃`, () => {
+  const buf = new TrendBuffer()
+  const T0 = 1_800_000_000_000 - 40 * 60_000
+  buf.push(T0, [4, 4])
+  buf.push(T0 + 40 * 60_000, [1, 1]) // 新鲜点推进淘汰
+  assert.deepEqual(buf.series(0, RAW_KEEP_MS, T0 + 40 * 60_000), [{ t: T0 + 40 * 60_000, v: 1 }])
+  // 弹出的点不复现于任何更大的查询窗
+  assert.equal(buf.series(0, 24 * 3_600_000, T0 + 40 * 60_000).length, 1)
+})
+
+test('高频长跑内存有界：硬顶 MAX_RAW_POINTS=720', () => {
+  const buf = new TrendBuffer()
+  const base = 1_800_000_000_000
+  let t = base
+  // 1500 点 × 50ms 间隔 = 75s，均处 6min 保留窗内 ⇒ 若无硬顶应为 1500 点
+  for (; t < base + 75_000; t += 50) buf.push(t, [t % 7, t % 3])
+  const total = buf.series(0, 24 * 3_600_000, t).length
+  assert.equal(total, MAX_RAW_POINTS)
+  // 最新点仍在窗口内可查
+  assert.ok(buf.series(0, 60_000, t).some((p) => p.t >= t - 60_000))
+})
+
+// ===== sparkPaths（原样保留，一段不动）=====
 
 // 修复注：path 输出形如 M{x} {y}L{x} {y}…（命令符与坐标间无空格），split 子串解析
 // 与该格式互斥会取到 NaN；统一按数值对提取各命令点坐标（x、y 交替出现）。

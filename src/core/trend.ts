@@ -1,44 +1,28 @@
 /**
- * 趋势线序列纯函数层：视图采样、内存分层缓冲（原始 35min 全分辨率 +
- * 5min 定宽桶聚合回看 24h）、单位空间 path 几何。零 React/DOM 依赖。
+ * 趋势线序列纯函数层：视图采样、内存单层原始点缓冲（仅保 6 分钟内速度样本）、
+ * 单位空间 path 几何。零 React/DOM 依赖。
+ * （2026-08-27 范围收缩：趋势仅限速度两指标，档位 1m/3m/5m；
+ * 原 35min 原始层 + 5 分钟桶×24h 聚合层随最大窗口缩水整体移除；
+ * sparkPaths 的铺满归一化语义同期确立，保持不变。）
  */
-import type { MetricId } from '../config.ts'
 import type { DashView } from './stats.ts'
 
-/** 原始层保留窗（覆盖 30m 档全分辨率 + 余量）。 */
-export const RAW_KEEP_MS = 35 * 60_000
-/** 聚合层桶宽。 */
-export const BUCKET_MS = 5 * 60_000
-/** 聚合层最长回看。 */
-export const COARSE_KEEP_MS = 24 * 3_600_000
-/** 防御硬顶：等时刻连发时原始层数量上限。 */
-const MAX_RAW_POINTS = 6_000
+/** 原始层保留窗（覆盖最大档 5min 全分辨率 + 余量）。 */
+export const RAW_KEEP_MS = 6 * 60_000
+/** 防御硬顶：异常高频注入时直接丢最老点，内存上界与此常量绑定。 */
+export const MAX_RAW_POINTS = 720
 
-const TREND_FIELDS = [
-  'activeCount', 'todayCount', 'speedIn', 'speedOut',
-  'todayIn', 'todayOut', 'todayCacheRead', 'todayCacheWrite',
-] as const satisfies readonly (keyof DashView)[]
+/** 采样向量固定顺序：[speedIn, speedOut]。 */
+const SPEED_FIELDS = ['speedIn', 'speedOut'] as const satisfies readonly (keyof DashView)[]
 
-const DIM = TREND_FIELDS.length
+const DIM = SPEED_FIELDS.length
 
-const INDEX_OF: Record<MetricId, number> = {
-  active: 0,
-  todaySessions: 1,
-  speedIn: 2,
-  speedOut: 3,
-  todayIn: 4,
-  todayOut: 5,
-  cacheRead: 6,
-  cacheWrite: 7,
-}
-
-/** 由当前视图产出固定顺序的 8 元素采样向量。 */
+/** 由当前视图产出固定顺序的 2 元素采样向量。 */
 export function viewSample(view: DashView): number[] {
-  return TREND_FIELDS.map((f) => view[f])
+  return SPEED_FIELDS.map((f) => view[f])
 }
 
 interface RawPoint { t: number; v: number[] }
-interface Acc { idx: number; sum: number[]; n: number }
 
 function finite(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0
@@ -47,58 +31,33 @@ function finite(v: unknown): number {
 const emptyV = (): number[] => new Array<number>(DIM).fill(0)
 
 /**
- * 分层趋势缓冲。语义：
+ * 单层趋势缓冲。语义：
  * - push 后维持不变式 raw[0].t >= lastPushTime - RAW_KEEP_MS；
- *   弹出的超龄点按 floor(t/BUCKET_MS) 归桶累加（升序到达 ⇒ 单调追加，
- *   仅最后一个桶可继续接收成员）；
- * - series 恰好拼接 [ws=cutoff 内] 的粗桶中点均值与原始点；两层时间域
- *   以 lastPushTime-RAM_KEEP_MS 为界互不相交，无重复计数。
+ *   超龄点弹出即弃（无聚合层）；
+ * - 长度恒 ≤ MAX_RAW_POINTS：超顶按最老优先丢弃。
  */
 export class TrendBuffer {
   private raw: RawPoint[] = []
-  private coarse: Acc[] = []
-  private lastT = -Infinity
 
   push(t: number, values: readonly number[]): void {
     if (!Number.isFinite(t)) return
-    this.lastT = t
     const v = emptyV().map((_, i) => finite(values[i]))
     this.raw.push({ t, v })
-    if (this.raw.length > MAX_RAW_POINTS) this.fold(t, true)
-    this.fold(t, false)
+    this.evict(t)
   }
 
-  private fold(nowMs: number, forceOne: boolean): void {
+  private evict(nowMs: number): void {
     const cutoff = nowMs - RAW_KEEP_MS
-    while (
-      this.raw.length > 0 &&
-      (forceOne ? this.raw.length > MAX_RAW_POINTS : this.raw[0]!.t < cutoff)
-    ) {
-      const point = this.raw.shift()!
-      const bi = Math.floor(point.t / BUCKET_MS)
-      const last = this.coarse[this.coarse.length - 1]
-      if (last !== undefined && last.idx === bi) {
-        for (let i = 0; i < DIM; i++) last.sum[i]! += point.v[i]!
-        last.n += 1
-      } else {
-        this.coarse.push({ idx: bi, sum: [...point.v], n: 1 })
-      }
-    }
-    const keepFrom = nowMs - COARSE_KEEP_MS
-    while (this.coarse.length > 0 && (this.coarse[0]!.idx + 1) * BUCKET_MS < keepFrom) {
-      this.coarse.shift()
-    }
+    while (this.raw.length > 0 && this.raw[0]!.t < cutoff) this.raw.shift()
+    const overflow = this.raw.length - MAX_RAW_POINTS
+    if (overflow > 0) this.raw.splice(0, overflow)
   }
 
-  /** 取 [now-rangeMs, now] 内某指标的序列（升序）；index 越界或不足两点域时为空数组。 */
+  /** 取 [now-rangeMs, now] 内某指标的序列（升序）；index 越界或范围非法时空数组。 */
   series(index: number, rangeMs: number, nowMs: number): Array<{ t: number; v: number }> {
     if (!Number.isInteger(index) || index < 0 || index >= DIM || !(rangeMs > 0)) return []
     const ws = nowMs - rangeMs
     const out: Array<{ t: number; v: number }> = []
-    for (const acc of this.coarse) {
-      const rep = (acc.idx + 0.5) * BUCKET_MS
-      if (rep >= ws && rep <= nowMs) out.push({ t: rep, v: acc.sum[index]! / acc.n })
-    }
     for (const p of this.raw) {
       if (p.t >= ws && p.t <= nowMs) out.push({ t: p.t, v: p.v[index]! })
     }
