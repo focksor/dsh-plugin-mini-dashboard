@@ -186,7 +186,10 @@ export function GridLayout({ view, cfg, t, buf, fillV }: LayoutProps): React.Rea
       {cells.map((cell) => (
         <div key={cell.key} style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0, ...(fillV ? { justifyContent: 'center' } : {}) }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, minWidth: 0 }}>
-            <span style={{ ...valueStyle, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.value}</span>
+            {/* 数值保宽（侵入修复）：数值收缩权重 0.05 ≪ 条带权重 1（份额 ~99%）——
+                行宽吃紧时条带先从 56px 收缩让位，触及 28px 下限前数值保持自然宽度
+                不出省略号；条带触底后溢出才由数值吸收截断。 */}
+            <span style={{ ...valueStyle, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0.05 }}>{cell.value}</span>
             <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true}
               style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 1, minWidth: 28 }} />
           </div>

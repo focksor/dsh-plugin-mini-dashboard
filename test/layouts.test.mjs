@@ -52,7 +52,7 @@ test('Grid：趋势条带与数值同一行（固定宽度右对齐芯片）', a
     assert.equal(wrap.style.position, 'relative')
     assert.equal(wrap.style.width, '56px', '同行情内固定独立宽度')
     assert.equal(wrap.style.marginLeft, 'auto', '条带右对齐于数值行')
-    assert.equal(wrap.style.flexShrink, '1')
+    assert.equal(wrap.style.flexShrink, '1', '条带可收缩（基准 56px，份额 ~99%：56×1 vs 数值×0.05）')
     assert.equal(wrap.style.minWidth, '28px')
     // 用户七次修正（Task 3h）：恒显底边线已删除，防回归反断言
     assert.equal(wrap.style.borderBottomWidth, '', '不应存在恒显底边线')
@@ -63,6 +63,9 @@ test('Grid：趋势条带与数值同一行（固定宽度右对齐芯片）', a
     // 数值省略保护
     assert.equal(valueSpanInRow.style.overflow, 'hidden')
     assert.equal(valueSpanInRow.style.textOverflow, 'ellipsis')
+    // 数值保宽契约（侵入修复）：数值是极低权重收缩项（0.05），条带触及 28px 下限前
+    // 数值不参与收缩、不出现省略号；条带触底后溢出才由数值吸收。
+    assert.equal(valueSpanInRow.style.flexShrink, '0.05', '数值收缩权重远低于条带——条带先让位')
     assert.equal(rowEl.style.alignItems, 'flex-end', '条带底边对齐文字底边')
     const svgInStrip = wrap.querySelector('svg')
     assert.equal(svgInStrip.querySelectorAll('path').length, 2)
