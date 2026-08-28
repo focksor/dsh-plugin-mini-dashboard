@@ -1,4 +1,4 @@
-# dsh-mini-dashboard
+# dsh-plugin-mini-dashboard
 
 DSH web 的会话 / token 迷你仪表盘。面板渲染在侧边栏「设置」行上方，用一个小小的可拖动悬浮窗汇总当前会话的动态，以及今天的 token 开销。
 

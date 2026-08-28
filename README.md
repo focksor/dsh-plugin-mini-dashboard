@@ -1,4 +1,4 @@
-# dsh-mini-dashboard
+# dsh-plugin-mini-dashboard
 
 A session & token mini dashboard for DSH web. It renders just above the sidebar's "Settings" row and summarizes, in one small draggable float window, what your sessions are doing right now and what they have cost you today.
 
