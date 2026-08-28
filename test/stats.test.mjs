@@ -196,8 +196,9 @@ test('formatTokens 与 formatRate', () => {
   assert.equal(formatRate(0, 't'), '0t/s')
   assert.equal(formatRate(12.34, 't'), '12.3t/s')
   assert.equal(formatRate(123.4, 't'), '123t/s')
-  // 单位带首尾空白：trim 后拼接
-  assert.equal(formatRate(12.34, ' tok '), '12.3tok/s')
+  // 单位文本原样拼接（用户修正：不 strip 空格）；纯空白仍回退
+  assert.equal(formatRate(12.34, ' tok '), '12.3 tok /s')
+  assert.equal(formatRate(12.34, ' t'), '12.3 t/s')
 })
 
 // ===== 思考中的实时流估算（修复：请求内 usage 不到达导致速度恒 0）=====
