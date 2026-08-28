@@ -22,7 +22,8 @@ const clientCommon = {
   platform: 'browser',
   target: 'chrome120',
   jsx: 'automatic',
-  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+  // react-dom（createPortal）由宿主模块注册表提供（web 前端模块注册处）
+  external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
 }
 
 // 浏览器半区产物：ModuleLoader 包装（官方外置插件约定）
@@ -30,7 +31,7 @@ await build({
   ...clientCommon,
   outfile: 'lib/client.js',
   banner: {
-    js: `window.__ModuleLoader__.load({\n  id: "dsh-mini-dashboard",\n  factory: (require) => {\n    var module = { exports: {} };\n    var exports = module.exports;\n`,
+    js: `window.__ModuleLoader__.load({\n  id: "dsh-plugin-mini-dashboard",\n  factory: (require) => {\n    var module = { exports: {} };\n    var exports = module.exports;\n`,
   },
   footer: {
     js: `\n    return module.exports;\n  }\n});`,
@@ -48,7 +49,7 @@ await build({
   platform: 'browser',
   target: 'chrome120',
   jsx: 'automatic',
-  external: ['react', 'react/jsx-runtime', 'react-dom/client'],
+  external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
 })
 // SettingsPage 独立副本
 await build({

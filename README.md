@@ -1,66 +1,74 @@
 # dsh-mini-dashboard
 
-侧边栏「设置」按钮行上方的会话 / token 迷你仪表盘 DSH 插件。
+A session & token mini dashboard for DSH web. It renders just above the sidebar's "Settings" row and summarizes, in one small draggable float window, what your sessions are doing right now and what they have cost you today.
 
-![layout](https://img.shields.io/badge/platform-web-blue) ![dsh](https://img.shields.io/badge/dsh-%3E%3D0.1.1--rc-green)
+English | [中文](README.zh.md)
 
-## 功能
+![layout](https://img.shields.io/badge/platform-web-blue)
+![dsh](https://img.shields.io/badge/dsh-%3E%3D0.1.1--rc-green)
 
-- **当前活跃会话数** — `running` 会话行计数
-- **今日总会话数** — `updatedAt` 在本地今天、排除空白会话的行数
-- **当前输入/输出速度** — 10s 滚动窗口对 provider 实报 token 累计做差分（tok/s），空闲自然归零；可配置统计「所有会话」或「仅当前会话」。思考/生成期间 provider usage 未到达，输出速度由当前会话流式字符增量按 DSH 固定密度（4 字符 ≈ 1 token）实时估算补足，两路取较大值展示
-- **今日输入 / 输出 / 缓存** — 今日行的 `tokenUsage` 投影四桶求和；缓存默认读+写合并，可切换分开显示
-- **速度趋势线（仅输入/输出速度两指标）** — 悬浮窗速度旁的独立 16px 条带 sparkline（不与文字重叠）：Grid 卡片中条带与数值同行、固定宽度右对齐并带渐变面积，Detail 行纯描边、位于行内容下方，Compact 不绘制、条带底边与数值文字底边对齐，曲线按窗口 min/max 双侧 12% 铺满条带高度，持平贴底，窄卡下芯片可收缩避让数值。历史为纯客户端内存单层原始点序列（保 6 分钟，上限 720 点），页面刷新后从零积累。分辨率下限 = 刷新间隔。
+![alt text](image.png)
 
-## 安装
+## What it shows
+
+| Metric | Meaning |
+| --- | --- |
+| Active sessions | Sessions running right now — including ones busy through a running subagent. Counted exactly like the sidebar status lights, so the number always matches the sidebar. |
+| Today | Sessions with activity today; blank sessions never count. |
+| In/s · Out/s | Current token throughput (tokens/s), decaying naturally to zero when idle. Scope is configurable: all sessions, or just the one you are working in. While a reply is still streaming and the provider has not reported usage yet, output speed is estimated live from the streamed text (≈ 4 characters per token); the larger of the two figures is shown. |
+| In · Out | Tokens sent and generated today. |
+| Cache read · Cache write | Today's cached-token usage, shown as two independently toggleable metrics. |
+
+**Speed trendlines** — both speed metrics can show a small sparkline next to the value: a filled curve along the card's right edge in Cards layout, a thin curve under the row in List layout, none in Compact. Pick Off / 1m / 3m / 5m per metric (default: 5 minutes for both). History is kept in memory for about 6 minutes and starts fresh after a page refresh; its detail follows the refresh interval.
+
+## The float window
+
+- Drag it by the header; resize from the bottom, right or corner edges. The height hugs the content until you fix one yourself — a fixed height is then shared evenly by the metrics, scrolling if it gets too short.
+- First launch places it at the bottom-right; position and size are remembered across restarts.
+- It snaps to screen edges when dropped nearby (threshold adjustable).
+- Content and backdrop transparency sliders let it blend into your theme; light and dark are handled automatically.
+- It stays above host dialogs and dropdowns, and hides itself while the sidebar is collapsed to the narrow rail.
+- With every metric turned off, only the title and the ⚙ button remain.
+- Running several DSH web windows at once? They share one saved position, and each window keeps the panel fully inside its own viewport — a spot dragged out in a big window stays visible in a small one. The last window you move it in wins.
+
+## Install
 
 ```bash
-dsh plugin --profile web add <本仓库路径>
-# 或手动：cd ~/.dsh/profiles/web && pnpm add <本仓库路径>，
-# 并把 "dsh-mini-dashboard" 追加进 package.json 的 dsh.profile.bundles
+dsh plugin --profile web add dsh-plugin-mini-dashboard
 ```
 
-重启 `dsh web` 生效。
+Restart `dsh web` to take effect.
 
-## 配置
+## Configuration
 
-两处入口写同一份持久化配置（settings 命名空间 `mini-dashboard`，落盘 `~/.dsh/settings.yaml`，热生效）：
+Two places edit the same settings, and every change applies instantly:
 
-1. DSH 内置「设置」对话框中的 mini-dashboard 区块；
-2. 面板右上角 ⚙ 浮层（快捷开关）。
+1. the **mini dashboard** section in DSH's built-in Settings dialog;
+2. the **⚙ popover** on the panel itself — same options, always one click away.
 
-| 字段 | 默认 | 说明 |
+Settings persist to `~/.dsh/settings.yaml` (namespace `mini-dashboard`) and survive restarts.
+
+| Setting | Default | Effect |
 | --- | --- | --- |
-| `enabled` | `true` | 总开关 |
-| `layout` | `grid` | `compact` 单行 / `grid` 卡片 / `detail` 列表 |
-| `refreshMs` | `2000` | 重渲染与速度采样节拍（1/2/5/10/30s） |
-| `speedScope` | `current` | 速度统计范围：`all` 所有会话 / `current` 当前会话 |
-| `includeSubSessions` | `false` | 是否计入子代理会话 |
-| `cacheSplit` | `false` | 缓存读写分开显示 |
-| `activeVisible` … `todayCacheVisible` | `true` | 七个指标的独立显隐 |
-| `metricTrends` | `["speedIn:5m","speedOut:5m"]` | 速度两指标的趋势线 `"id:range"` 编码数组（范围 1m/3m/5m），未列出即关闭；仅在 ⚙ 浮层或设置页「显示项」速度两行的下拉里调整，其余指标无趋势线 |
+| Enable panel | on | Master switch |
+| Layout | Cards | Compact single row / Cards grid / List rows |
+| Refresh interval | 2s | Update cadence (1/2/5/10/30s); also caps trendline detail |
+| Speed scope | Current session | Count speeds across all sessions or the current one only |
+| Output speed includes reasoning | on | On: 10s window, thinking text counts toward the live estimate. Off: smoother 30s window that ignores it |
+| Today usage includes subagents | on | Whether subagent sessions add to today's token figures |
+| Columns per row | 2 | Card layout density (1–4) |
+| Snap to screen edge | on | Magnet when dragging near an edge; a threshold slider (8–80px) appears alongside |
+| Fg / Bg transparency | 0% / 15% | Fade the metric text / the backdrop |
+| Visible metrics | all shown | Per-metric show/hide; drag to reorder |
+| Trendline | 5m (both speeds) | Off / 1m / 3m / 5m, set per speed metric |
 
-侧边栏收起为 56px rail 时面板自动隐藏；全部指标关闭时仅剩标题与 ⚙ 行。
+## How the numbers are counted
 
-## 语义说明
+- Session counts (Active, Today) mirror the sidebar: blank, archived and subagent-origin rows are never counted. A session counts as active when it is running itself, or when a subagent behind it is running.
+- Today's token figures are true per-day totals: provider usage is bucketed into 30-minute slots and summed over your local day. Archived sessions still count — tokens already spent do not disappear when a session is archived.
+- If your DSH build lacks the session-projection service, the panel falls back to summing the full cumulative usage of sessions that were active today, which can over-count long-lived cross-day sessions.
+- Speeds come from a rolling window over provider-reported cumulative tokens and naturally decay to zero when idle.
 
-「今日 token」= 今天仍有活动的会话**自创建以来**的全部累计 provider 用量（客户端只持有行级累计投影值，跨天长会话不按天切分）。子代理判定取持久标记 `origin === 'subagent'`；fork 分支不算子会话。
+## Language
 
-## 开发
-
-```bash
-pnpm install
-pnpm build   # esbuild 双入口 + 产物标记校验
-pnpm test    # node:test 纯函数 + jsdom 组件冒烟
-npx tsc --noEmit
-```
-
-## 验收清单
-
-- [ ] 装入 profile 并重启后，「设置」行上方出现仪表盘
-- [ ] ⚙ 浮层改布局 → 即时切换；改刷新间隔生效
-- [ ] 设置对话框中修改同一字段 → 面板同步变化
-- [ ] 重启 dsh web 后配置保留（~/.dsh/settings.yaml）
-- [ ] 收起侧边栏面板消失，展开恢复
-- [ ] 默认速度两指标的数值右侧出现 5min 趋势条带（Grid 卡片内同行右对齐）；在浮层里改范围/选关闭即时生效并落盘保留；窄卡下芯片可收缩避让数值
-- [ ] Detail 布局行内可见描边 sparkline；Compact 无趋势节点
+The panel follows DSH's language setting (Settings → Language) with Chinese and English text, switching instantly — no refresh needed.

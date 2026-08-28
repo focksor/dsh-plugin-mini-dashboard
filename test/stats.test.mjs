@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   visibleRows,
+  subagentDescendantActivity,
   isToday,
   startOfLocalDay,
   sumUsage,
@@ -51,6 +52,67 @@ test('visibleRows 固定排除空白与子代理', () => {
   ]
   const kept = visibleRows(rows)
   assert.deepEqual(kept.map((r) => r.id), ['a', 'fork'])
+})
+
+// ===== 活跃口径对齐 web UI（修复：悬浮窗活跃数与侧边栏可见状态不一致）=====
+
+test('visibleRows 按 excludedIds 排除归档会话（web UI 隐藏的行不参与统计）', () => {
+  const rows = [
+    row({ id: 'live' }),
+    row({ id: 'archived-1', running: true }),
+    row({ id: 'archived-2', running: false, updatedAt: NOW, projectionValues: undefined }),
+    row({ id: 'sub', origin: 'subagent' }),
+  ]
+  const kept = visibleRows(rows, new Set(['archived-1', 'archived-2']))
+  assert.deepEqual(kept.map((r) => r.id), ['live'])
+})
+
+test('visibleRows 无归档集合时保持原语义（缺省参数）', () => {
+  const rows = [row({ id: 'a', running: true }), row({ id: 'b' })]
+  assert.deepEqual(visibleRows(rows).map((r) => r.id), ['a', 'b'])
+})
+
+test('subagentDescendantActivity 沿链聚合运行中后代到每一级祖先', () => {
+  const rows = [
+    row({ id: 'p1', running: false }), // 祖父：自身空闲，孙子在跑 → 计 1
+    row({ id: 'p2', parentId: 'p1', origin: 'subagent', running: false }), // 中间空闲
+    row({ id: 'c1', parentId: 'p2', origin: 'subagent', running: true }), // 孙子运行中
+    row({ id: 'c2', parentId: 'p1', origin: 'subagent', running: true }), // 另一直系子运行中
+    row({ id: 'idle-child', parentId: 'p1', origin: 'subagent', running: false }),
+    row({ id: 'not-sub-parent', parentId: 'c1', running: false }), // fork 分支不算子会话链
+  ]
+  const map = subagentDescendantActivity(rows)
+  assert.equal(map.get('p1'), 2, `祖父应聚合 2 个运行中后代，实际 ${map.get('p1')}`)
+  assert.equal(map.get('p2'), 1)
+  assert.equal(map.has('not-sub-parent'), false)
+})
+
+test('subagentDescendantActivity 循环引用失败安全且忽略缺失父行', () => {
+  const rows = [
+    row({ id: 'x', parentId: 'y', origin: 'subagent', running: true }),
+    row({ id: 'y', parentId: 'x', origin: 'subagent', running: true }),
+    row({ id: 'orphan', parentId: 'ghost', origin: 'subagent', running: true }),
+    { blank: false, origin: 'subagent', running: true }, // 无 id 行按宿主语义跳过
+  ]
+  // 只要求不抛出、不出现无限循环；与宿主 indexSubagentDescendants 同值：
+  // 环上双向各聚合一次（fail soft），孤儿挂到缺失的 ghost 键。
+  const map = subagentDescendantActivity(rows)
+  assert.equal(map.get('x'), 2)
+  assert.equal(map.get('y'), 2)
+  assert.equal(map.get('ghost'), 1)
+})
+
+test('buildView 自身空闲但存在运行中后代的父会话计为活跃', () => {
+  const vis = [
+    row({ id: 'parent', running: false }),
+    row({ id: 'self-run', running: true }),
+  ]
+  const desc = new Map([['parent', 2]])
+  const view = buildView(vis, { inPerSec: 0, outPerSec: 0 }, NOW, desc)
+  assert.equal(view.activeCount, 2)
+  // 缺省映射保持旧行为：只有自身 running 的行计数
+  const viewNoMap = buildView(vis, { inPerSec: 0, outPerSec: 0 }, NOW)
+  assert.equal(viewNoMap.activeCount, 1)
 })
 
 test('isToday 午夜边界', () => {

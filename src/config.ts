@@ -78,6 +78,8 @@ export interface MiniDashboardConfig {
   fgTransparency: number
   /** 输出速度统计是否包含模型思考过程产出（true=默认实时窗口；false=加长窗口平滑归并思考段） */
   speedIncludeReasoning: boolean
+  /** 今日用量是否计入子代理会话（dailyUsage 槽位口径下生效；legacy 回退始终不含） */
+  usageIncludeSubagents: boolean
   /** 悬浮窗宽度；高度 -1 表示随内容自适应 */
   floatWidth: number
   floatHeight: number
@@ -109,6 +111,7 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   bgTransparency: 15,
   fgTransparency: 0,
   speedIncludeReasoning: true,
+  usageIncludeSubagents: true,
   floatWidth: 240,
   floatHeight: -1,
   posX: -1,
@@ -188,6 +191,7 @@ export const Config = z.object({
   bgTransparency: z.number().default(15),
   fgTransparency: z.number().default(0),
   speedIncludeReasoning: z.boolean().default(true),
+  usageIncludeSubagents: z.boolean().default(true),
   floatWidth: z.number().default(240),
   floatHeight: z.number().default(-1),
   posX: z.number().default(-1),

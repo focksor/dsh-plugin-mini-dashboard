@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { CONFIG_DEFAULTS } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import {
@@ -7,7 +8,10 @@ import {
   StreamPaceMeter,
   buildView,
   cumulativeTotals,
+  hasDailyUsage,
   streamChars,
+  subagentDescendantActivity,
+  sumTodayUsage,
   visibleRows,
   type DashView,
   type RowLike,
@@ -45,6 +49,13 @@ export function useDashboardView(services: ClientServices): {
   trends: TrendBuffer
 } {
   const sessions = services.sessions
+  // 语言切换即时重渲染：宿主 locale 快照修订号作为 uSES 值。悬浮窗文案
+  // 不能依赖刷新节拍——长间隔（30s）或面板停用（节拍 effect 提前返回）时
+  // 语言切换也要立即生效，而不是等下一拍才换文案。
+  useSyncExternalStore(
+    useCallback((cb: () => void) => services.subscribeLocale(cb), [services]),
+    () => services.getLocaleRevision(),
+  )
   const cfgSafe = useSyncExternalStore(
     useCallback((cb: () => void) => services.subscribeConfig(cb), [services]),
     () => services.getConfig(),
@@ -55,6 +66,13 @@ export function useDashboardView(services: ClientServices): {
   // 因此列表订阅绝不进 React 状态 —— 否则悬浮窗速度会随消息帧高频抖动。
   // 这里只在渲染期直读最新快照，重渲染一律由下方节拍 interval 驱动。
   const list = sessions === undefined ? EMPTY_LIST : sessions.list.getSnapshot()
+  // 活跃口径对齐 web UI 侧边栏（sessionVisible + runningSubagentCount）：
+  // 归档行在侧边栏不可见即不计（workspace registry 的 archivedSessionIds，
+  // 与 sessions.list 同一渲染期直读契约，不进 React 状态、不订阅）；父会话
+  // 自身空闲但子代理后代在跑的，与侧边栏状态灯一样计为活跃。
+  const allRows = Object.values(list.byId)
+  const archivedIds = new Set(services.workspaces?.list.getSnapshot().archivedSessionIds ?? [])
+  const descendantRunning = subagentDescendantActivity(allRows)
   const [, setTick] = useState(0)
   const speedRef = useRef<SpeedWindow | null>(null)
   /** 流式估算窗口：provider usage 在请求结束才到达，思考/生成期间用客户端可见的
@@ -105,10 +123,10 @@ export function useDashboardView(services: ClientServices): {
         speed.reset()
         scopeKeyRef.current = scopeKey
       }
-      const all = Object.values(list.byId)
-      let scoped = visibleRows(all)
+      const all = allRows
+      let scoped = visibleRows(all, archivedIds)
       if (cfgSafe.speedScope === 'current' && list.current !== undefined) {
-        scoped = visibleRows(all.filter((row) => row.id === list.current))
+        scoped = visibleRows(all.filter((row) => row.id === list.current), archivedIds)
       }
       const cum = cumulativeTotals(scoped)
       speed.push(Date.now(), cum.inTotal, cum.outTotal)
@@ -160,10 +178,18 @@ export function useDashboardView(services: ClientServices): {
   // 输出速度取双通道较大者：思考/生成中来自流式估算，步进爆发来自 provider 口径差分
   const rates = speedRef.current.rates()
   const estOutPerSec = (streamSpeedRef.current?.rates().outPerSec ?? 0) / CHARS_PER_TOKEN
+  const nowMs = Date.now()
+  // 今日用量优先走 dailyUsage 槽位口径（真正的当日用量，含/不含子代理可配）；
+  // 宿主半区未注册投影（整集合无该键）时回退 legacy：今日活跃行 × 全生命周期桶。
+  const todayUsage = hasDailyUsage(allRows)
+    ? sumTodayUsage(allRows, nowMs, cfgSafe.usageIncludeSubagents)
+    : undefined
   const view = buildView(
-    visibleRows(Object.values(list.byId)),
+    visibleRows(allRows, archivedIds),
     { inPerSec: rates.inPerSec, outPerSec: Math.max(rates.outPerSec, estOutPerSec) },
-    Date.now(),
+    nowMs,
+    descendantRunning,
+    todayUsage,
   )
   latestViewRef.current = view
   return { view, cfgSafe, trends: bufRef.current! }
@@ -196,8 +222,18 @@ export function showFloatWindow(): void {
 }
 
 /**
+ * 悬浮窗顶层 z-index：宿主把 shell.overlay 渲染在 z-index:20 的层叠上下文里
+ * （overlayLayer），内部任何 z-index 都压不过宿主下拉（100/101）、模态（1000）、
+ * 对话框（1100）。因此 OverlayRoot 用 portal 把悬浮窗挂到 document.body，
+ * 并以 int32 近顶值置于一切宿主层级之上（含第三方插件可能的高层）。
+ */
+const FLOAT_Z_INDEX = 2147483000
+
+/**
  * shell.overlay 常驻占位：可拖动、可拉伸的悬浮仪表盘。
  * 标题栏为独立徽标（绝对定位悬于卡外），隐藏时不占据任何布局高度。
+ * 渲染经由 portal 直挂 document.body —— 逃出宿主 overlayLayer 的层叠上下文，
+ * 配合 FLOAT_Z_INDEX 实现「置于最顶层」；⚙ 弹层是悬浮窗内部相对层级，随之整体到顶。
  */
 export function OverlayRoot({ services }: { services: ClientServices }): React.ReactElement | null {
   const { view, cfgSafe, trends } = useDashboardView(services)
@@ -208,7 +244,10 @@ export function OverlayRoot({ services }: { services: ClientServices }): React.R
   )
 
   if (!cfgSafe.enabled || !open) return null
-  return <FloatWindow services={services} view={view} cfgSafe={cfgSafe} trends={trends} onClose={() => floatOpenStore.set(false)} />
+  return createPortal(
+    <FloatWindow services={services} view={view} cfgSafe={cfgSafe} trends={trends} onClose={() => floatOpenStore.set(false)} />,
+    document.body,
+  )
 }
 
 /** 悬浮窗本体：玻璃层 + 指标内容卡（独立盒子）+ 独立标题徽标 + 自绘三向拉伸。 */
@@ -458,7 +497,7 @@ export function FloatWindow({
       className="dsh-mdb-float"
       style={{
         position: 'fixed',
-        zIndex: 50,
+        zIndex: FLOAT_Z_INDEX,
         width: size.w,
         height: size.h !== null ? size.h : undefined,
         boxSizing: 'border-box',

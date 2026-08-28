@@ -2,3 +2,8 @@ node_modules/
 lib/
 .testout/
 .pnpm-store/
+
+# 本地调试产物与复现脚本
+.dsh-debug/
+/dbg.mjs
+/repro.mjs

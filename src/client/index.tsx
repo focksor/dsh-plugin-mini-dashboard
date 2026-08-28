@@ -3,10 +3,11 @@ import { CONFIG_DEFAULTS, NS, normalizeConfig } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
 import type { StreamPartialFace } from '../core/stats.ts'
+import { DICT } from './locales.ts'
 import { OverlayRoot } from './OverlayRoot.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
 
-export const name = 'dsh-mini-dashboard'
+export const name = 'dsh-plugin-mini-dashboard'
 /** cordis timer 是硬依赖（刷新节拍 ctx.interval）。 */
 export const inject = ['timer']
 
@@ -18,93 +19,30 @@ interface CtxLike {
   timeout(fn: () => void, ms: number): () => void
 }
 
-const DICT = {
-  zh: {
-    active: '活跃',
-    todaySessions: '今日会话',
-    speedIn: '输入速度',
-    speedOut: '输出速度',
-    todayIn: '输入',
-    todayOut: '输出',
-    cacheRead: '缓存读',
-    cacheWrite: '缓存写',
-    gridColumns: '每行显示数',
-    snapToEdge: '吸附屏幕边缘',
-    snapThreshold: '吸附阈值(px)',
-    secBase: '基础',
-    secBehavior: '布局与节奏',
-    secLook: '外观',
-    secShow: '显示项',
-    layout: '布局',
-    refresh: '刷新间隔',
-    speedScope: '速度统计',
-    allSessions: '所有会话',
-    currentSession: '当前会话',
-    cacheSplit: '缓存读写分开',
-    show: '显示',
-    compact: '单行',
-    grid: '卡片',
-    detail: '列表',
-    configHint: '面板浮层与 设置 → 仪表盘 共享同一份配置',
-    configUnavailable: '配置服务不可用，当前为只读默认值',
-    master: '启用面板',
-    navLabel: 'mini dashboard',
-    bgTransparency: '背景透明度',
-    fgTransparency: '前景内容透明度',
-    speedIncludeThinking: '输出速度包含思考过程',
-    disabledHint: '面板已停用：勾选「启用面板」恢复',
-    writeFailed: '写入失败',
-    trendOff: '关闭',
-    trend1m: '1分',
-    trend3m: '3分',
-    trend5m: '5分',
-    trendLabel: '趋势线',
-  },
-  en: {
-    active: 'Active',
-    todaySessions: 'Today',
-    speedIn: 'In/s',
-    speedOut: 'Out/s',
-    todayIn: 'In',
-    todayOut: 'Out',
-    cacheRead: 'Cache read',
-    cacheWrite: 'Cache write',
-    cache: 'Cache',
-    layout: 'Layout',
-    refresh: 'Refresh',
-    speedScope: 'Speed scope',
-    allSessions: 'All sessions',
-    currentSession: 'Current session',
-    cacheSplit: 'Split cache read/write',
-    show: 'Show',
-    compact: 'Compact',
-    grid: 'Grid',
-    detail: 'List',
-    configHint: 'Float panel and Settings → Dashboard share one config',
-    configUnavailable: 'Settings unavailable; read-only defaults in effect',
-    master: 'Enable panel',
-    navLabel: 'mini dashboard',
-    bgTransparency: 'Bg transparency',
-    fgTransparency: 'Fg content transparency',
-    speedIncludeThinking: 'Output speed includes reasoning',
-    disabledHint: 'Panel disabled: tick Enable to restore',
-    writeFailed: 'Write failed',
-    trendOff: 'Off',
-    trend1m: '1m',
-    trend3m: '3m',
-    trend5m: '5m',
-    trendLabel: 'Trendline',
-  },
-} as const
-
 type ScopeBinder = { bind(spec: { namespace: string }): ConfigScopeFace }
+/**
+ * 宿主 LocaleRuntime（@deepseek-ai/dsh-client-locale）的最小使用面。
+ * getSnapshot/subscribe 是 React useSyncExternalStore 契约：快照带 revision、
+ * 两次变更间引用稳定；语言切换与词表注册都会推进 revision。
+ * 服务可能缺失（无宿主 locale 组合 / 测试环境），一律按可选处理。
+ */
 type LocaleFace = {
   register(ns: string, dict: Record<string, Record<string, string>>): () => void
   bind(ns: string): (key: string) => string
+  getSnapshot?(): { revision: number }
+  subscribe?(fn: () => void): () => void
 }
 
 function resolveServices(ctx: CtxLike): ClientServices {
   const sessions = ctx.get('sessions') as ClientServices['sessions'] | undefined
+
+  // 归档集合读取面：ctx.get('workspaces').list（WorkspaceRuntime 投影）。
+  // 只读不订阅：与 sessions.list 同一节拍契约（渲染期直读最新快照）。
+  const workspaces = (() => {
+    const raw = ctx.get('workspaces') as ClientServices['workspaces'] | undefined
+    if (raw !== undefined && typeof raw.list?.getSnapshot === 'function') return raw
+    return undefined
+  })()
 
   // 实时流读取面：经 sessions.binding(id).session（SessionFace，可观察快照）
   // 读 chat.legacy.partial。binding 对当前会话是宿主既定打开路径
@@ -157,11 +95,23 @@ function resolveServices(ctx: CtxLike): ClientServices {
     }
   }
 
-  let t: (key: string) => string = (key: string) => (DICT.zh as Record<string, string>)[key] ?? key
+  // 文案面：有宿主 locale 服务则注册词表并 bind（t 每次调用按当前快照解析，
+  // 语言切换后无需重建绑定）；缺失时回退 zh 直查，保证独立运行（测试/降级）可用。
+  const zhDict = DICT.zh as Record<string, string>
+  let t: (key: string) => string = (key: string) => zhDict[key] ?? key
+  // 语言切换即时重渲染面：uSES 订阅 + 修订号读取；无服务时为 noop/常量。
+  let subscribeLocale: (cb: () => void) => () => void = () => () => {}
+  let getLocaleRevision: () => number = () => 0
   const locale = ctx.get('locale') as LocaleFace | undefined
   if (locale && typeof locale.register === 'function' && typeof locale.bind === 'function') {
     ctx.effect(() => locale.register(NS, DICT))
     t = locale.bind(NS)
+    if (typeof locale.getSnapshot === 'function' && typeof locale.subscribe === 'function') {
+      const subscribe = locale.subscribe.bind(locale) as (fn: () => void) => () => void
+      const getSnapshot = locale.getSnapshot.bind(locale) as () => { revision: number }
+      subscribeLocale = subscribe
+      getLocaleRevision = () => getSnapshot().revision
+    }
   }
 
   // 配置缓存：scope 值引用未变时返回同一对象（React 快照稳定性要求）
@@ -192,12 +142,17 @@ function resolveServices(ctx: CtxLike): ClientServices {
   // 本地优先覆盖：滑动滑杆等高频操作即时生效，持久化防抖落后台进行
   const localOverrides = new Map<string, unknown>()
   let overrideDirty = false
+  /** 合并快照与它的来源：cached 被权威值替换（或存在待合并覆盖）时必须重建，
+   * 否则配置晚到的页面会永远冻结在首帧默认值 —— 多开的第二个窗口
+   * 因此收不到持久坐标，看起来「悬浮窗不显示」。 */
   let mergedSnapshot: MiniDashboardConfig | null = null
+  let mergedFrom: MiniDashboardConfig | null = null
 
   const buildMerged = (): MiniDashboardConfig => {
-    if (!overrideDirty && mergedSnapshot !== null) return mergedSnapshot
-    mergedSnapshot = normalizeConfig({ ...cached, ...Object.fromEntries(localOverrides) })
+    if (!overrideDirty && mergedSnapshot !== null && mergedFrom === cached) return mergedSnapshot
+    mergedFrom = cached
     overrideDirty = false
+    mergedSnapshot = normalizeConfig({ ...cached, ...Object.fromEntries(localOverrides) })
     return mergedSnapshot
   }
 
@@ -236,6 +191,7 @@ function resolveServices(ctx: CtxLike): ClientServices {
 
   return {
     sessions,
+    workspaces,
     writeErrorBox,
     subscribeWriteErrors: (cb) => {
       writeErrorListeners.add(cb)
@@ -249,6 +205,8 @@ function resolveServices(ctx: CtxLike): ClientServices {
     setConfig,
     configWritable: scope !== undefined,
     t,
+    subscribeLocale,
+    getLocaleRevision,
     interval: (fn, ms) => ctx.interval(fn, ms),
     getLivePartial,
     subscribeLive,
@@ -274,10 +232,13 @@ export function apply(ctx: CtxLike): void {
     )
   })
 
-  // 内置「设置」对话框的 mini-dashboard 页面（与浮层共享同一命名空间）
+  // 内置「设置」对话框的 mini-dashboard 页面（与浮层共享同一命名空间）。
+  // label 必须是函数：注册期求值的字符串会把导航标签冻结在启动语言
+  // （宿主只在槽位重渲染时重新求值）；locale meta 声明本槽位文案的
+  // 命名空间，宿主据此在语言切换时重渲染导航座位（与 dsh-plugin Hub 同款）。
   slots.inject('settings.section', () => {
     slots.register(
-      { name: 'settings.section', id: 'mini-dashboard', order: 60, label: services.t('navLabel') },
+      { name: 'settings.section', id: 'mini-dashboard', order: 60, label: () => services.t('navLabel'), locale: NS },
       () => React.createElement(SettingsPage, { services }),
     )
   })

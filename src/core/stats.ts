@@ -3,12 +3,15 @@
  * 只消费从会话快照提取的标量行（RowLike），不触碰任何内部活对象。
  */
 
-export interface TokenUsageBuckets {
-  uncachedInputTokens: number
-  outputTokens: number
-  cacheReadTokens: number
-  cacheWriteTokens: number
-}
+/** 四互斥桶形状真源在 daily-usage.ts（槽位折算与客户端求和共用）；此处转出口。 */
+import {
+  dailyUsageInWindow,
+  zeroBuckets,
+  type DailyUsageView,
+  type TokenUsageBuckets,
+} from './daily-usage.ts'
+
+export type { TokenUsageBuckets } from './daily-usage.ts'
 
 /** 会话列表行的最小标量投影。 */
 export interface RowLike {
@@ -18,7 +21,11 @@ export interface RowLike {
   updatedAt?: number
   origin?: string
   parentId?: unknown
-  projectionValues?: { tokenUsage?: Partial<TokenUsageBuckets> } | undefined
+  projectionValues?: {
+    tokenUsage?: Partial<TokenUsageBuckets> | undefined
+    /** dailyUsage 投影（宿主 daily-usage 单元）：30 分钟槽位的提供方实报用量。 */
+    dailyUsage?: DailyUsageView | undefined
+  } | undefined
 }
 
 export interface SpeedRates {
@@ -43,13 +50,55 @@ interface Sample {
   outTotal: number
 }
 
-/** 过滤规则（固定）：排除空白会话与子代理会话。 */
-export function visibleRows(rows: RowLike[]): RowLike[] {
+/**
+ * 过滤规则（固定）：排除空白会话与子代理会话。
+ * excludedIds 为 workspace registry 的归档集合 —— web UI 侧边栏对归档行
+ * 「不可见即不计」（dsh-client-ui-workspace sessionVisible），仪表盘必须
+ * 同口径，否则悬浮窗活跃数与用户在侧边栏数出来的行对不上。
+ */
+export function visibleRows(rows: RowLike[], excludedIds?: ReadonlySet<string>): RowLike[] {
   return rows.filter((row) => {
     if (row.blank === true) return false
     if (row.origin === 'subagent') return false
+    if (row.id !== undefined && excludedIds !== undefined && excludedIds.has(row.id)) return false
     return true
   })
+}
+
+/**
+ * 每个可能的祖先 id 聚合「沿子代理链可达、正在运行的后代」数量。
+ * 与宿主 indexSubagentDescendants 同源同值（dsh-client-runtime）：
+ * 只有 origin==='subagent' 的行参与成链，fork 分支不算子会话；
+ * 运行中的每个后代向它经过的每一级祖先各计一次；环 fail soft、
+ * 缺失的父 id 留作无害键。侧边栏正是用该计数给自身空闲但后台
+ * 有子在跑的父行点「运行中」灯（"N 个子代理运行中"）。
+ */
+export function subagentDescendantActivity(rows: RowLike[]): Map<string, number> {
+  const byId = new Map<string, RowLike>()
+  for (const row of rows) {
+    if (typeof row.id !== 'string' || row.id === '') continue
+    byId.set(row.id, row)
+  }
+  const indexed = new Map<string, number>()
+  for (const descendant of byId.values()) {
+    if (descendant.origin !== 'subagent') continue
+    const inc = descendant.running === true ? 1 : 0
+    const seen = new Set<string>()
+    let current: RowLike | undefined = descendant
+    while (
+      current !== undefined &&
+      current.origin === 'subagent' &&
+      typeof current.parentId === 'string' &&
+      current.id !== undefined &&
+      !seen.has(current.id)
+    ) {
+      seen.add(current.id)
+      const parentId = current.parentId as string
+      indexed.set(parentId, (indexed.get(parentId) ?? 0) + inc)
+      current = byId.get(parentId)
+    }
+  }
+  return indexed
 }
 
 /** 本地时区自然日起点（毫秒）。 */
@@ -78,14 +127,44 @@ function bucketOf(row: RowLike): TokenUsageBuckets {
 
 /** 四桶分别求和；缺投影的行按全 0 计。 */
 export function sumUsage(rows: RowLike[]): TokenUsageBuckets {
-  const total: TokenUsageBuckets = {
-    uncachedInputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-  }
+  const total: TokenUsageBuckets = zeroBuckets()
   for (const row of rows) {
     const b = bucketOf(row)
+    total.uncachedInputTokens += b.uncachedInputTokens
+    total.outputTokens += b.outputTokens
+    total.cacheReadTokens += b.cacheReadTokens
+    total.cacheWriteTokens += b.cacheWriteTokens
+  }
+  return total
+}
+
+/**
+ * 行集合里是否存在任一 dailyUsage 投影值。客户端据此选择今日口径：
+ * 存在 → 槽位精确求和（sumTodayUsage）；整集合缺失（宿主半区未加载/无投影
+ * seam）→ 回退 legacy（updatedAt 过滤 × 全生命周期桶），避免显示清零。
+ */
+export function hasDailyUsage(rows: RowLike[]): boolean {
+  return rows.some((row) => {
+    const value = row.projectionValues?.dailyUsage
+    return typeof value === 'object' && value !== null
+  })
+}
+
+/**
+ * 今日用量（dailyUsage 口径）：对每行取 [本地零点, +24h) 窗口的槽位合计后求和。
+ * 用量口径刻意不同于可见性口径 —— 统计的是「今天真实消耗了多少 token」：
+ * - 归档会话照计（花掉的 token 不因归档消失；active/todaySessions 仍走 visibleRows 对齐侧边栏）；
+ * - 子代理会话由 includeSubagents 开关决定（默认计入）；
+ * - 空白会话无用量，排除只是省一次无谓求和。
+ */
+export function sumTodayUsage(rows: RowLike[], nowMs: number, includeSubagents: boolean): TokenUsageBuckets {
+  const total: TokenUsageBuckets = zeroBuckets()
+  const start = startOfLocalDay(nowMs)
+  const end = start + 86_400_000
+  for (const row of rows) {
+    if (row.blank === true) continue
+    if (!includeSubagents && row.origin === 'subagent') continue
+    const b = dailyUsageInWindow(row.projectionValues?.dailyUsage, start, end)
     total.uncachedInputTokens += b.uncachedInputTokens
     total.outputTokens += b.outputTokens
     total.cacheReadTokens += b.cacheReadTokens
@@ -216,13 +295,27 @@ export class SpeedWindow {
   }
 }
 
-/** 由可见行 + 当前速率组装整块视图数据。token 三桶只对今日行求和。 */
-export function buildView(visible: RowLike[], rates: SpeedRates, nowMs: number): DashView {
-  const usage = sumUsage(visible.filter((row) => isToday(row.updatedAt, nowMs)))
+/** 由可见行 + 当前速率组装整块视图数据。token 三桶只对今日行求和。
+ *  descendantRunning：祖先 id → 运行中的子代理后代数（web UI 的
+ *  runningSubagentCount 口径）；自身空闲但后台有子代理在跑的父会话同样算活跃，
+ *  与侧边栏的运行中状态灯一致。
+ *
+ *  todayUsage：调用方预计算的今日用量（dailyUsage 槽位口径）。提供时直接采用，
+ *  覆盖下方的 legacy 求和；省略时走 legacy —— updatedAt 落在今日的可见行 ×
+ *  各自全生命周期桶。legacy 的已知偏差：跨天会话把历史用量一并计入「今日」。 */
+export function buildView(
+  visible: RowLike[],
+  rates: SpeedRates,
+  nowMs: number,
+  descendantRunning?: ReadonlyMap<string, number>,
+  todayUsage?: TokenUsageBuckets,
+): DashView {
+  const usage = todayUsage ?? sumUsage(visible.filter((row) => isToday(row.updatedAt, nowMs)))
   let activeCount = 0
   let todayCount = 0
   for (const row of visible) {
-    if (row.running === true) activeCount++
+    const descRun = row.id === undefined ? 0 : descendantRunning?.get(row.id) ?? 0
+    if (row.running === true || descRun > 0) activeCount++
     if (isToday(row.updatedAt, nowMs)) todayCount++
   }
   return {

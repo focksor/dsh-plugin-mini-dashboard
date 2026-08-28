@@ -1,4 +1,4 @@
-# dsh-mini-dashboard：侧边栏「设置」上方的会话/token 迷你仪表盘。
+# dsh-plugin-mini-dashboard：侧边栏「设置」上方的会话/token 迷你仪表盘。
 - insert:
     - id: ui-mini-dashboard
-      name: dsh-mini-dashboard
+      name: dsh-plugin-mini-dashboard

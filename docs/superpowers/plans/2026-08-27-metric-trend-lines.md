@@ -933,7 +933,492 @@ git add src/client/layouts.tsx test/layouts.test.mjs test/float.test.mjs
 git commit -m "fix(ui): 趋势线改独立条带,不再与指标文字重叠(用户修正)"
 ```
 
+### Task 3c: 用户二次修正——卡片布局趋势条带与数值同行
+
+> 用户指令：「在卡片布局中，趋势线的独立渲染区应当于数值显示区同行，占据适当独立宽度，
+> 而不是独自渲染为一行」。Task 3b 的 Grid 结构（value→label→条带三段纵排）在 Grid 中改为：
+> 第一行为横向 flex（数值 + 右对齐定宽条带），label 保持第二行；Detail 两段式不变；
+> 条带未激活时依旧返回 null（行内仅剩数值，零占位）。
+
+**Files:**
+- Modify: `src/client/layouts.tsx`（TrendSpark 增加可选 style 覆盖；GridLayout 重排）
+- Test: `test/layouts.test.mjs`
+- Modify: `README.md` 与 spec 文档的 Grid 措辞同步（避免再次遗留终审文档债）
+
+**Interfaces:**
+- Produces:
+  - `export const TREND_CHIP_W_PX = 56`
+  - `TrendSpark(props)` 增加可选末位参数 `style?: React.CSSProperties`：与外层条带默认样式按序合并（调用方覆盖优先：`width/marginTop/marginLeft/flexShrink`）
+  - Grid 单元结构：`<div row: display:flex,alignItems:center,gap:6,minWidth:0><span value/><TrendSpark … style={{width:TREND_CHIP_W_PX,marginTop:0,marginLeft:'auto',flexShrink:0}}/></div><span label/>`
+  - 不重叠契约延续：条带仍在常规文档流（position:relative），svg 仅填充条带
+
+- [ ] **Step 1: 更新失败测试**
+
+test/layouts.test.mjs Test 1（Grid 用例）重写断言：
+
+```js
+    const strips = p.container.querySelectorAll('.dsh-mdb-trend')
+    assert.equal(strips.length, 1)
+    const wrap = strips[0]
+    assert.equal(wrap.style.position, 'relative')
+    assert.equal(wrap.style.width, '56px', '同行情内固定独立宽度')
+    assert.equal(wrap.style.marginLeft, 'auto', '条带右对齐于数值行')
+    assert.equal(wrap.style.flexShrink, '0')
+    const rowEl = wrap.parentElement
+    assert.equal(rowEl.style.display, 'flex', '与数值同行')
+    const valueSpanInRow = rowEl.querySelector('span')
+    assert.notEqual(valueSpanInRow, null, '数值与条带同一父容器')
+    const svgInStrip = wrap.querySelector('svg')
+    assert.equal(svgInStrip.querySelectorAll('path').length, 2)
+    assert.equal(svgInStrip.getAttribute('preserveAspectRatio'), 'none')
+```
+
+其余用例不动（Detail 断言继续两段式纵排语义；计数用例不变）。
+
+- [ ] **Step 2: 运行确认失败**
+
+Run: `pnpm build && node --test --experimental-strip-types test/layouts.test.mjs`
+Expected: FAIL（现实现条带独占一行）
+
+- [ ] **Step 3: 实现**
+
+① TrendSpark 签名与外层样式合并：
+
+```tsx
+export const TREND_CHIP_W_PX = 56
+
+export function TrendSpark({ cfg, buf, metricKey, area, style }: {
+  cfg: MiniDashboardConfig
+  buf?: TrendBuffer
+  metricKey: MetricId
+  area: boolean
+  /** 调用方可覆盖条带几何（Grid 同行情内为固定宽度芯片形态）。 */
+  style?: React.CSSProperties
+}): React.ReactElement | null {
+  // 钩子照旧最先调用
+  const gid = useId().replace(/[^a-zA-Z0-9]/g, '')
+  const range = trendMap(cfg).get(metricKey)
+  if (range === undefined || buf === undefined) return null
+  const now = Date.now()
+  const rangeMs = TREND_RANGE_MS[range]
+  const paths = sparkPaths(buf.series(INDEX_OF_TREND(metricKey), rangeMs, now), rangeMs, now)
+  if (paths.line === '') return null
+  return (
+    <div
+      aria-hidden
+      className="dsh-mdb-trend"
+      style={{
+        position: 'relative',
+        height: TREND_STRIP_PX,
+        width: '100%',
+        marginTop: 2,
+        overflow: 'hidden',
+        pointerEvents: 'none',
+        ...(style ?? {}),
+      }}
+    >
+      {/* svg 内层不变 */}
+    </div>
+  )
+}
+```
+
+② GridLayout 卡片第一段改横排行（整函数替换）：
+
+```tsx
+export function GridLayout({ view, cfg, t, buf }: LayoutProps): React.ReactElement {
+  const cells = metricCells(view, cfg, t)
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cfg.gridColumns}, minmax(0, 1fr))`, gap: 4 }}>
+      {cells.map((cell) => (
+        <div key={cell.key} style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span style={valueStyle}>{cell.value}</span>
+            <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true}
+              style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 0 }} />
+          </div>
+          <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+```
+
+③ DetailLayout 不动。
+
+④ README.md 功能项与验收清单里的 Grid 措辞改为「Grid 卡片中条带与数值同行、固定宽度右对齐」；spec §3 对应 bullet 同步一句。README 处于并行线脏状态——沿用精准暂存纪律只提交自己的 hunk。
+
+- [ ] **Step 4: 运行确认通过**
+
+Run: `pnpm build && node --test --experimental-strip-types test/layouts.test.mjs && pnpm test && npx tsc --noEmit`
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+# 分两笔：代码笔(layouts+layouts.test) / 文档笔(README+spec)，均显式路径或 blob 构造暂存
+git commit -m "fix(ui): 卡片趋势条带与数值同行,固定宽度右对齐(用户修正)"
+git commit -m "docs: Grid 同行情措辞同步"
+```
+
+### Task 3d: 用户三次修正——卡片条带底边对齐数值文字底边
+
+> 用户指令：「趋势线的底部对齐文字底部」。Task 3c 行容器是 `alignItems:'center'`，
+> 改为 `alignItems:'flex-end'`：同一行内两盒子按底边对齐，条带底边即数值行盒底边。
+> 仅 Grid 生效；Detail 两段式本就位于文字下方，不涉及。宽高几何与零占位语义不变。
+
+**Files:**
+- Modify: `src/client/layouts.tsx`（Grid 行容器对齐方式一处）
+- Test: `test/layouts.test.mjs`（补一条断言）
+- Modify: `README.md` / spec 措辞各一处（并行脏文件照旧精准暂存）
+
+**Interfaces:**
+- Produces: Grid 行容器样式 `alignItems:'flex-end'`；无新增导出。
+
+- [ ] **Step 1: 失败测试**
+
+test/layouts.test.mjs Test 1 追加：
+
+```js
+    assert.equal(rowEl.style.alignItems, 'flex-end', '条带底边对齐文字底边')
+```
+
+- [ ] **Step 2: 确认失败**
+
+Run: `node --test --experimental-strip-types test/layouts.test.mjs`
+Expected: FAIL（现值 center）
+
+- [ ] **Step 3: 实现**
+
+GridLayout 首个子行容器样式 `alignItems:'center'` 改 `alignItems:'flex-end'`。README 功能项句尾追加「、条带底边与数值文字底边对齐」；spec §3 Grid bullet 句尾同义补充。
+
+- [ ] **Step 4: 全绿**
+
+Run: `pnpm build && node --test --experimental-strip-types test/layouts.test.mjs && pnpm test && npx tsc --noEmit`
+
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "fix(ui): 卡片条带底边对齐数值文字(用户修正)"
+git commit -m "docs: 底边对齐措辞同步"
+```
+
+### Task 3e: 用户四次修正——非负序列以 0 锚定底边，消失"中线悬空"
+
+> 用户观察：「趋势线的 0 点是在文字的中间处，是不是考虑了负数轴」。诊断：现实现是纯
+> min/max 归一化（无负数轴概念）；悬空中线的真实成因是**持平序列退化分支**画 y=50%
+> （速度空闲/累计值两拍不变时触发）。修正语义：
+> **窗口内全部值 ≥0 时，0 锚定条带底边、峰值带 12% 顶部余量；持平序列贴底；
+> 仅存在真负值时保留旧 [min,max] 双侧余量归一化（含持平中线）作通用兜底。**
+> sparkPaths 常量 PAD 更名拆分：PAD_TOP=0.12 / PAD_BOTH=0.12（仅负值分支用），
+> 底边绘制上收 1.5% 防 stroke 半像素被 overflow:hidden 裁掉（Y_MAX=0.985）。
+
+**Files:**
+- Modify: `src/core/trend.ts`（sparkPaths 归一化分支重写，签名不变）
+- Test: `test/trend.test.mjs`（sparkPaths 用例集更新）
+- Modify: spec 文档 §3 Y 轴归一化句 + README 功能句尾补一句「0 值即条带底边」
+
+**Interfaces:**
+- Produces: `sparkPaths(points, rangeMs, nowMs)` 签名不变；语义变更——
+  - 全非负：`y01(v)=1−(PAD_TOP+(v/maxV)·(1−PAD_TOP))`（maxV=max(hi, 极小正)；v=0 → 底边 0.985 实际绘制位）
+  - 持平（spanY≤0）：非负 → 贴底；含负 → 中线
+  - 含负值：沿用旧公式 `1−(PAD_BOTH+((v−lo)/span)·(1−2·PAD_BOTH))`
+
+- [ ] **Step 1: 失败测试**
+
+test/trend.test.mjs sparkPaths 段替换/追加断言：
+
+```js
+test('sparkPaths 零锚定：非负窗口 0 在底边、峰值带顶部余量', () => {
+  const now = 1_800_000_000_000
+  const p = sparkPaths([
+    { t: now - 60_000, v: 0 },
+    { t: now - 30_000, v: 5 },
+    { t: now, v: 10 },
+  ], 120_000, now)
+  const ys = p.line.replace('M ', '').split(' L ').map((pair) => Number(pair.split(' ')[1]))
+  assert.ok(ys[0] >= 96, `0 应贴底 ${ys[0]}`)
+  assert.ok(Math.abs(ys[ys.length - 1] - 12) < 0.5, `峰值应在 12 上余量 ${ys.at(-1)}`)
+})
+```
+
+原「持平中线」用例改写：
+
+```js
+  const flatZero = sparkPaths([{ t: now - 50_000, v: 0 }, { t: now, v: 0 }], 100_000, now)
+  const fy = Number(flatZero.line.replace('M ', '').split(' ')[1])
+  assert.ok(fy >= 96, '非负持平应贴底而非悬空中线')
+```
+
+另补一个含负值的兜底用例保持旧行为锚定：
+
+```js
+test('sparkPaths 含负值退回 min/max 双侧余量归一化', () => {
+  const p = sparkPaths([{ t: 0, v: -10 }, { t: 1, v: 10 }], 100, 1)
+  const ys = p.line.replace('M ', '').split(' L ').map((pair) => Number(pair.split(' ')[1]))
+  assert.ok(Math.abs(ys[0] - 88) < 0.5 && Math.abs(ys[1] - 12) < 0.5, JSON.stringify(ys))
+})
+```
+
+- [ ] **Step 2: 确认失败**
+
+Run: `node --test --experimental-strip-types test/trend.test.mjs`
+Expected: FAIL（现实现 0 映射到 88 而非 ≥96）
+
+- [ ] **Step 3: 实现**
+
+```ts
+const PAD = 0.12 // 兼容命名保留给负值分支
+const Y_FLOOR_DRAW = 0.985
+
+export function sparkPaths(points, rangeMs, nowMs) {
+  if (points.length < 2 || !(rangeMs > 0)) return { line: '', area: '' }
+  let lo = Infinity, hi = -Infinity
+  for (const p of points) { if (p.v < lo) lo = p.v; if (p.v > hi) hi = p.v }
+  const flat = !(hi > lo)
+  let yOf: (v: number) => number
+  if (lo >= 0) {
+    const maxV = Math.max(hi, Number.EPSILON)
+    if (flat) {
+      yOf = () => Y_FLOOR_DRAW
+    } else {
+      yOf = (v) => 1 - (PAD + (v / maxV) * (1 - PAD))
+    }
+  } else if (flat) {
+    yOf = () => 0.5
+  } else {
+    const span = hi - lo
+    yOf = (v) => {
+      const clipped = Math.min(Math.max(v, lo), hi)
+      return 1 - (PAD + ((clipped - lo) / span) * (1 - 2 * PAD))
+    }
+  }
+  // x/y 组装照旧，但 y 写入前统一 clamp 到 Y_FLOOR_DRAW：
+  const pyOf = (y: number): number => Math.min(y, Y_FLOOR_DRAW) * 100
+  ...
+}
+```
+
+组装循环里原来的 `(yOf(points[i].v)*100).toFixed(2)` 改为 `(pyOf(yOf(points[i].v))).toFixed(2)`；area 同步。其余逻辑不动。
+
+- [ ] **Step 4: 全绿**
+
+Run: `pnpm build && node --test --experimental-strip-types test/trend.test.mjs && pnpm test && npx tsc --noEmit`
+
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "fix(core): 非负趋势序列零值锚定条带底边,消除持平悬空中线(用户修正)"
+git commit -m "docs: 零锚定归一化语义同步"
+```
+
+### Task 3f: 用户五次修正——零位基线恒显 + 芯片防挤压
+
+> 用户反馈：①「0 点还在半空」——3e 后刻度已零锚定，但窗口内无 0 采样时线条不触底，
+> 缺少"底边=0"的视觉锚；②「趋势线侵入指标文字框」——两列窄卡下 数值+间距+56px 不可收缩
+> 芯片撑满行宽，数字与条带贴死。修复：
+> **A. 条带底部恒显 1px 零位基线**（`borderBottom: 1px solid color-mix(currentColor 22%, transparent)`，
+> 把"底=0"变成永远可见的参照）；**B. 芯片可收缩**（flexShrink 0→1、minWidth 28px），
+> **数值 span 加 `minWidth:0 + overflow:hidden + textOverflow:ellipsis`** 防长值挤压越界。
+> Detail 不涉及（其条带整行宽）。
+
+**Files:**
+- Modify: `src/client/layouts.tsx`（GridLayout 行内三处样式 + TrendSpark 无需改）
+- Test: `test/layouts.test.mjs`（断言更新：flexShrink '1'、基线存在、数值省略保护）
+- Modify: `README.md` / spec 各一句（零位基线 + 自适应收缩；README 精准暂存纪律照旧）
+
+**Interfaces:**
+- Produces: Grid 行内 chip 调用样式变为 `{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 1, minWidth: 28 }`；wrapper（TrendSpark 外层）新增 `borderBottom` 零位基线——通过给 TrendSpark 增加可选 `baseline?: boolean`（默认 false）实现，Grid 传 true；value span 样式加 `minWidth:0, overflow:'hidden', textOverflow:'ellipsis'`。
+
+- [ ] **Step 1: 失败测试**
+
+test/layouts.test.mjs Test 1 修改/追加：
+
+```js
+    // 芯片可收缩防挤压
+    assert.equal(wrap.style.flexShrink, '1')
+    assert.equal(wrap.style.minWidth, '28px')
+    // 恒显零位基线
+    assert.ok(wrap.style.borderBottom.includes('solid'), `应含底部零位基线 ${wrap.style.borderBottom}`)
+    // 数值省略保护
+    const vSpan = rowEl.querySelector('span')
+    assert.equal(vSpan.style.overflow, 'hidden')
+    assert.equal(vSpan.style.textOverflow, 'ellipsis')
+```
+
+（原 `flexShrink === '0'` 断言删除。）
+
+- [ ] **Step 2: 确认失败**
+
+Run: `node --test --experimental-strip-types test/layouts.test.mjs`
+Expected: FAIL（flexShrink 仍 0、无边框、span 无省略）
+
+- [ ] **Step 3: 实现**
+
+① TrendSpark 增加可选 `baseline` 布尔（默认 false）：外层 style 在 `...(style ?? {})` 之后追加
+
+```tsx
+        ...(baseline ? { borderBottom: '1px solid color-mix(in srgb, currentColor 22%, transparent)' } : {}),
+```
+
+（注意 borderBottom 必须排在 style 展开之后才能不被调用方覆盖；同时内层 svg 高度改为 `calc(100% - 1px)` 或外层加 `boxSizing:'border-box'` 保证基线不挤压波形——选外层 `boxSizing:'border-box'`，svg inset:0 自动让出边框内空间。）
+
+② GridLayout 行内 chip 调用改为：
+
+```tsx
+            <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true} baseline={true}
+              style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 1, minWidth: 28 }} />
+```
+
+value span 改：
+
+```tsx
+            <span style={{ ...valueStyle, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.value}</span>
+```
+
+③ README 功能句追加「；条带底部恒显零位基线，窄卡下芯片可收缩避让数值」；spec §3 同义一句。README 脏区照旧精准暂存。
+
+- [ ] **Step 4: 全绿**
+
+Run: `pnpm build && node --test --experimental-strip-types test/layouts.test.mjs && pnpm test && npx tsc --noEmit`
+
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "fix(ui): 趋势条带恒显零位基线并可收缩避让数值(用户修正)"
+git commit -m "docs: 零位基线与自适应收缩措辞同步"
+```
+
+### Task 3g: 用户六次修正——回归 min/max 铺满归一化（3e 过度矫正回退）
+
+> 用户复测（基线已现、运行时最新）：稳态速度段仍悬空。根因：3e 把非负序列改为
+> 绝对 0 锚定后，稳态值相对窗口峰值处于中位（如 52.5/120→61% 高度），恒显悬空。
+> 用户初始抱怨的真凶只是**持平退化分支的中线**。修正：
+> **变窗口一律回归 min/max 双侧 12% 归一化（lo→底 88%、hi→顶 12%），持平序列贴底
+> （Y_FLOOR_DRAW），不再有绝对 0 锚定分支；负值序列行为与现状一致（min/max，持平由
+> 中线统一改为贴底）。** 恒显底部基线保留，语义改为"条带底部基准线"。
+> sparkPaths 分支简化：flat→Y_FLOOR_DRAW；否则 min/max 公式（正负通用）。
+
+**Files:**
+- Modify: `src/core/trend.ts`（sparkPaths 分支合并简化，签名不变）
+- Test: `test/trend.test.mjs`（断言翻新）
+- Modify: `README.md` / spec（措辞：铺满归一化+持平贴底+底部基准线；README 精准暂存照旧）
+
+**Interfaces:**
+- Produces: `sparkPaths` 签名不变。语义——
+  - 持平（spanY≤0，不分正负）：全部点画在 Y_FLOOR_DRAW（98.5）
+  - 变化序列（不分正负）：`y01(v)=1−(PAD+((v−lo)/span)·(1−2·PAD))`，PAD=0.12
+  - 上升样例 {0,5,10}→y 88/50/12；{-10,10}→88/12
+
+- [ ] **Step 1: 失败测试**
+
+test/trend.test.mjs sparkPaths 段更新（3e 的零锚定用例翻新为铺满语义）：
+
+```js
+test('sparkPaths 变化序列铺满 min/max 带：lo→底 88、hi→顶 12', () => {
+  const now = 1_800_000_000_000
+  const p = sparkPaths([
+    { t: now - 60_000, v: 0 },
+    { t: now - 30_000, v: 5 },
+    { t: now, v: 10 },
+  ], 120_000, now)
+  const ys = coords(p.line).map((c) => c.y)
+  assert.ok(Math.abs(ys[0] - 88) < 0.5, `lo 应在 88 ${ys[0]}`)
+  assert.ok(Math.abs(ys[1] - 50) < 0.5, `中值应在 50 ${ys[1]}`)
+  assert.ok(Math.abs(ys[2] - 12) < 0.5, `hi 应在 12 ${ys.at(-1)}`)
+})
+
+test('sparkPaths 持平序列贴底（不分正负），不再画悬空中线', () => {
+  const now = 1_800_000_000_000
+  for (const v of [0, 7, -5]) {
+    const p = sparkPaths([{ t: now - 50_000, v }, { t: now, v }], 100_000, now)
+    for (const c of coords(p.line)) assert.ok(c.y >= 96, `持平应贴底 ${JSON.stringify(c)}`)
+  }
+})
+```
+
+（`coords` 为仓库现有数值对解析助手；{-10,10} 兜底用例断言不变仍为 88/12。）
+
+- [ ] **Step 2: 确认失败**
+
+Run: `node --test --experimental-strip-types test/trend.test.mjs`
+Expected: FAIL（3e 零锚定：v0→98.5 而非 88）
+
+- [ ] **Step 3: 实现**
+
+sparkPaths 的 y 计算合并为：
+
+```ts
+  const flat = !(hi > lo)
+  const yOf = flat
+    ? (): number => Y_FLOOR_DRAW
+    : (v: number): number => {
+        const clipped = Math.min(Math.max(v, lo), hi)
+        return 1 - (PAD + ((clipped - lo) / (hi - lo)) * (1 - 2 * PAD))
+      }
+```
+
+（PAD 常量保留 0.12 单值；Y_FLOOR_DRAW=0.985 保留；pyOf 组装与 x/area 逻辑不变；删除 PAD_TOP 与绝对零锚定分支及其注释。）
+
+- [ ] **Step 4: 全绿**
+
+Run: `pnpm build && node --test --experimental-strip-types test/trend.test.mjs && pnpm test && npx tsc --noEmit`
+
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "fix(core): 趋势曲线回归min/max铺满归一化,仅持平贴底(用户修正)"
+git commit -m "docs: 铺满归一化措辞同步"
+```
+
+### Task 3h: 用户七次修正——删除恒显底部基准线
+
+> 用户指令：「删除0点基准线」。Task 3f 引入的 `baseline` 属性与恒显 1px 底边线整体移除
+> （连同 Grid 调用处的 `baseline={true}` 与 boxSizing 备注）；防挤压（flexShrink/minWidth/
+> 数值省略）保留。归一化语义（3g 铺满）不变。文档同步删去基准线措辞。
+
+**Files:**
+- Modify: `src/client/layouts.tsx`（TrendSpark 删 baseline prop 与 borderBottom；Grid 调用处删 `baseline={true}`；外层 boxSizing:'border-box' 随边框一并移除——无 padding/border 下二者等价，恢复最简形态）
+- Test: `test/layouts.test.mjs`（删 borderBottom 断言；其余同 Row 断言保留）
+- Modify: `README.md` / spec（删除基准线相关从句；README 精准暂存照旧）
+
+**Interfaces:**
+- Produces: `TrendSpark(props)` 恢复为 `{ cfg, buf, metricKey, area, style? }` 五参；无新增导出。
+
+- [ ] **Step 1: 失败测试**
+
+test/layouts.test.mjs Test 1：删除 `borderBottom` 断言一行；新增反断言防回归：
+
+```js
+    assert.equal(wrap.style.borderBottomWidth, '', '不应存在恒显底边线')
+```
+
+- [ ] **Step 2: 确认失败**
+
+Run: `node --test --experimental-strip-types test/layouts.test.mjs`
+Expected: FAIL（baseline 仍在，borderBottomWidth 为 1px）
+
+- [ ] **Step 3: 实现**
+
+① TrendSpark：解构参数移除 `baseline`；类型移除该字段；外层 style 删除 `boxSizing:'border-box'` 与结尾的 `...(baseline ? { borderBottom: … } : {})` 行。
+② GridLayout 调用处移除 `baseline={true}`。
+③ README 功能句删去「；条带底部恒显零位基线」相关从句（保留收缩避让句）；spec §3 删去基准线句子（3f 加入的那条 bullet 整行移除，保留收缩说明）。README 脏区精准暂存照旧。
+
+- [ ] **Step 4: 全绿**
+
+Run: `pnpm build && node --test --experimental-strip-types test/layouts.test.mjs && pnpm test && npx tsc --noEmit`
+
+- [ ] **Step 5: Commit**
+
+```bash
+git commit -m "fix(ui): 移除趋势条带恒显底边线(用户修正)"
+git commit -m "docs: 移除基准线措辞"
+```
+
 ### Task 4: 采集接线——useDashboardView 喂样并贯通到三布局
+
+
 
 
 

@@ -22,6 +22,9 @@ export function ConfigForm({ services }: { services: ClientServices }): React.Re
   const [, bump] = useState(0)
   useEffect(() => services.subscribeConfig(() => bump((x) => x + 1)), [services])
   useEffect(() => services.subscribeWriteErrors(() => bump((x) => x + 1)), [services])
+  // 语言切换即时重渲染：设置页由宿主对话框渲染、不在悬浮窗刷新节拍上，
+  // ⚙ 弹层虽挂在节拍内，但两处共享本表单，统一订阅 locale 一步到位。
+  useEffect(() => services.subscribeLocale(() => bump((x) => x + 1)), [services])
 
   const cfg = services.getConfig()
   const writable = services.configWritable
@@ -70,6 +73,12 @@ export function ConfigForm({ services }: { services: ClientServices }): React.Re
         checked={cfg.speedIncludeReasoning}
         writable={writable}
         onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
+      />
+      <ToggleRow
+        label={services.t('usageIncludeSubagents')}
+        checked={cfg.usageIncludeSubagents}
+        writable={writable}
+        onChange={(v) => services.setConfig('usageIncludeSubagents', v)}
       />
       <GridColumnsRow cfg={cfg} services={services} />
       <Divider />

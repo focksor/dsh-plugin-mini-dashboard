@@ -25,6 +25,15 @@ function makeCtx(opts = {}) {
   const sessionsSvc = {
     list: { getSnapshot: () => ({ ids: [], byId: {}, current: undefined }), subscribe: () => () => {} },
   }
+  // locale stub：带 uSES 面（getSnapshot/subscribe + 修订号），模拟宿主 LocaleRuntime
+  let localeRevision = 0
+  const localeListeners = new Set()
+  const localeSvc = {
+    register: (ns) => { dictNamespaces.push(ns); return () => {} },
+    bind: () => (k) => `zh:${k}`,
+    getSnapshot: () => ({ revision: localeRevision }),
+    subscribe: (fn) => { localeListeners.add(fn); return () => localeListeners.delete(fn) },
+  }
   const ctx = {
     effects: [],
     get(key) {
@@ -34,14 +43,7 @@ function makeCtx(opts = {}) {
       if (key === 'settingsScope') {
         return hasSettingsScope ? { bind: (spec) => { boundSpecs.push(spec); return scope } } : undefined
       }
-      if (key === 'locale') {
-        return hasLocale
-          ? {
-              register: (ns) => { dictNamespaces.push(ns); return () => {} },
-              bind: () => (k) => `zh:${k}`,
-            }
-          : undefined
-      }
+      if (key === 'locale') return hasLocale ? localeSvc : undefined
       return undefined
     },
     effect(fn) {
@@ -59,6 +61,10 @@ function makeCtx(opts = {}) {
     _dictNamespaces: dictNamespaces,
     _intervals: intervals,
     _insertedCss: insertedCss,
+    _locale: {
+      bump() { localeRevision++; for (const l of [...localeListeners]) l() },
+      listenerCount: () => localeListeners.size,
+    },
   }
   return ctx
 }
@@ -98,12 +104,33 @@ test('缺 settingsScope 时退回默认值且不可写', () => {
 test('缺 locale 时用内置中文兜底；有 locale 时走 bind', () => {
   const a = makeCtx({ hasLocale: false })
   mod.apply(a)
-  assert.equal(a._registered[0].component({ wide: true }).props.services.t('active'), '活跃')
+  // 指标名：活跃会话（与「今日会话」并列的可读全称）
+  assert.equal(a._registered[0].component({ wide: true }).props.services.t('active'), '活跃会话')
 
   const b = makeCtx({ hasLocale: true })
   mod.apply(b)
   assert.deepEqual(b._dictNamespaces, ['mini-dashboard'])
   assert.equal(b._registered[0].component({ wide: true }).props.services.t('active'), 'zh:active')
+})
+
+test('resolveServices 读取 workspaces 归档集合面；缺失时安全为 undefined', () => {
+  // 有 workspaces 服务：透传 list 快照读取面
+  const withWs = makeCtx()
+  const origGet = withWs.get
+  withWs.get = (key) => {
+    if (key === 'workspaces') {
+      return { list: { getSnapshot: () => ({ archivedSessionIds: ['s-arch'] }), subscribe: () => () => {} } }
+    }
+    return origGet(key)
+  }
+  mod.apply(withWs)
+  let services = findReg(withWs, 'shell.overlay').component().props.services
+  assert.deepEqual(services.workspaces?.list.getSnapshot().archivedSessionIds, ['s-arch'])
+
+  // 无 workspaces 服务：undefined，不抛
+  const bare = makeCtx()
+  mod.apply(bare)
+  assert.equal(findReg(bare, 'shell.overlay').component().props.services.workspaces, undefined)
 })
 
 test('缺 sessions 服务时面板仍注册（sessions 为 undefined）', () => {
@@ -116,6 +143,47 @@ test('缺 sessions 服务时面板仍注册（sessions 为 undefined）', () => 
 test('缺 slots 服务时不注册', () => {
   const ctx = makeCtx({ hasSlots: false })
   assert.doesNotThrow(() => mod.apply(ctx))
+})
+
+// ===== 配置到达时机：先读后到不得长期卡死在默认值 =====
+
+function makeMutableScope() {
+  let snap = { status: 'loading' }
+  const listeners = new Set()
+  return {
+    getSnapshot: () => snap,
+    subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
+    set: async () => {},
+    /** 权威值到达：切换为 ready 并通知订阅者。 */
+    becomeReady(value) {
+      snap = { status: 'ready', value }
+      for (const l of [...listeners]) l()
+    },
+  }
+}
+
+test('回归：配置晚到后 getConfig 必须反映权威值（旧实现冻结首帧默认值）', () => {
+  const ctx = makeCtx()
+  const mutable = makeMutableScope()
+  const origGet = ctx.get
+  ctx.get = (key) => (key === 'settingsScope'
+    ? { bind: (spec) => { ctx._boundSpecs.push(spec); return mutable } }
+    : origGet(key))
+  mod.apply(ctx)
+  const services = findReg(ctx, 'shell.overlay').component({ wide: true }).props.services
+
+  // 挂载时尚未就绪：走默认值
+  assert.equal(services.configWritable, true)
+  assert.deepEqual(services.getConfig(), CONFIG_DEFAULTS)
+
+  // 用户在其他窗口拖动后的持久坐标此刻才通过 settings 广播到达本页
+  mutable.becomeReady({ posX: 311, posY: 344, floatWidth: 200, floatHeight: 192 })
+  const cfg = services.getConfig()
+  assert.equal(cfg.posX, 311, `posX=${cfg.posX}`)
+  assert.equal(cfg.floatWidth, 200)
+
+  // 快照引用稳定性（useSyncExternalStore 依赖）：两次调用间未变更应返回同一对象
+  assert.strictEqual(services.getConfig(), cfg)
 })
 
 // ===== 实时流读取面（binding.session 的最小投影）=====
@@ -181,5 +249,40 @@ test('无 binding 能力时实时流面安全退化', () => {
   assert.equal(services.getLivePartial('s1'), null)
   assert.equal(typeof services.subscribeLive('s1', () => {}), 'function')
   assert.doesNotThrow(() => services.getLivePartial(undefined))
+})
+
+// ===== i18n：语言切换即时重渲染与设置导航标签动态化 =====
+
+test('回归：设置导航 label 必须是函数（注册期求值的字符串会冻结启动语言）', () => {
+  const ctx = makeCtx()
+  mod.apply(ctx)
+  const reg = findReg(ctx, 'settings.section')
+  assert.equal(typeof reg.label, 'function', `label 类型 ${typeof reg.label}`)
+  assert.equal(reg.label(), 'zh:navLabel')
+  assert.equal(reg.locale, 'mini-dashboard', '槽位 meta 必须声明 locale 命名空间（宿主据此在切换时重渲染导航座位）')
+})
+
+test('回归：subscribeLocale/getLocaleRevision 接线宿主 locale 快照', () => {
+  const ctx = makeCtx()
+  mod.apply(ctx)
+  const services = findReg(ctx, 'shell.overlay').component().props.services
+
+  assert.equal(services.getLocaleRevision(), 0)
+  let notified = 0
+  const dispose = services.subscribeLocale(() => notified++)
+  assert.equal(ctx._locale.listenerCount(), 1, '订阅透传到宿主 locale 服务')
+  ctx._locale.bump()
+  assert.equal(notified, 1)
+  assert.equal(services.getLocaleRevision(), 1, '修订号跟随宿主快照')
+  dispose()
+  assert.equal(ctx._locale.listenerCount(), 0)
+})
+
+test('缺 locale 服务时订阅面安全退化（noop + 常量修订号）', () => {
+  const ctx = makeCtx({ hasLocale: false })
+  mod.apply(ctx)
+  const services = findReg(ctx, 'shell.overlay').component().props.services
+  assert.doesNotThrow(() => services.subscribeLocale(() => {}))
+  assert.equal(services.getLocaleRevision(), 0)
 })
 

@@ -28,6 +28,8 @@ function makeServices(writable = true) {
       setConfig: () => {},
       configWritable: writable,
       t: (k) => `#${k}`,
+      subscribeLocale: () => () => {},
+      getLocaleRevision: () => 0,
       interval: () => () => {},
     },
   }
