@@ -90,7 +90,8 @@ export const TREND_CHIP_W_PX = 56
 
 /** 单指标趋势条带：独占一块固定高度区域，绝不与指标文字重叠；
  * 无配置或窗口内不足 2 点渲染 null（条带同时不占空间）。
- * Grid 卡片内经 style 覆盖为与数值同行、固定宽度右对齐的芯片形态。 */
+ * Grid 卡片内经 style 覆盖为右侧通栏轨道形态：纵跨数值+标签两行、
+ * 撑满内容高（零线锚定卡片内容底），宽度由网格轨道列固定 56px 约束。 */
 export function TrendSpark({ cfg, buf, metricKey, area, style }: {
   cfg: MiniDashboardConfig
   buf?: TrendBuffer
@@ -166,12 +167,16 @@ export function CompactLayout({ view, cfg, t, fillV }: LayoutProps): React.React
   )
 }
 
-/** 网格卡片：列数可配置，格子按 metricOrder 排列；第一行为横向 flex「数值 + 右对齐定宽趋势条带」，标签保持第二行（用户二次修正：条带不再独占一行）。
+/** 网格卡片：列数可配置，格子按 metricOrder 排列（用户三次修正：拉伸后卡内内容组垂直居中）。
+ * 趋势条带（悬空修复，用户修正）：配置了趋势的卡片内容改为两列网格——左列文字
+ * （上行数值、下行标签，minmax 28px 保底防截断），右列 56px 固定通栏轨道纵跨两行；
+ * 曲线与文字分列结构上不重叠，零线（条带底边）锚定卡片内容底而非悬于卡高 50% 处。
+ * 未配置趋势的卡片保持 flex 单列，不预留轨道。
  * 高度比例填充：显式行模板按 ceil(格数/列数) 行 1fr 均分富余高度；行下限取 min-content，
- * 过矮窗口回退为外层滚动（与宽度方向 minmax(0,1fr) 的差别是有滚动契约兜底）。
- * 拉伸后卡内「数值行 + 标签」内容组垂直居中，不再顶部锚定留白在底（用户三次修正）。 */
+ * 过矮窗口回退为外层滚动。 */
 export function GridLayout({ view, cfg, t, buf, fillV }: LayoutProps): React.ReactElement {
   const cells = metricCells(view, cfg, t)
+  const trendKeys = trendMap(cfg)
   return (
     <div style={{
       display: 'grid',
@@ -183,19 +188,28 @@ export function GridLayout({ view, cfg, t, buf, fillV }: LayoutProps): React.Rea
         gridTemplateRows: `repeat(${Math.max(1, Math.ceil(cells.length / cfg.gridColumns))}, minmax(min-content, 1fr))`,
       } : {}),
     }}>
-      {cells.map((cell) => (
-        <div key={cell.key} style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0, ...(fillV ? { justifyContent: 'center' } : {}) }}>
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, minWidth: 0 }}>
-            {/* 数值保宽（侵入修复）：数值收缩权重 0.05 ≪ 条带权重 1（份额 ~99%）——
-                行宽吃紧时条带先从 56px 收缩让位，触及 28px 下限前数值保持自然宽度
-                不出省略号；条带触底后溢出才由数值吸收截断。 */}
-            <span style={{ ...valueStyle, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', flexShrink: 0.05 }}>{cell.value}</span>
-            <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true}
-              style={{ width: TREND_CHIP_W_PX, marginTop: 0, marginLeft: 'auto', flexShrink: 1, minWidth: 28 }} />
+      {cells.map((cell) => {
+        const hasTrend = buf !== undefined && trendKeys.has(cell.key as MetricId)
+        const cardStyle: React.CSSProperties = { overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, padding: '4px 6px', borderRadius: 6, background: 'color-mix(in srgb, currentColor 6%, transparent)', minWidth: 0, ...(fillV ? { justifyContent: 'center' } : {}) }
+        if (!hasTrend) {
+          return (
+            <div key={cell.key} style={cardStyle}>
+              <span style={{ ...valueStyle, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.value}</span>
+              <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
+            </div>
+          )
+        }
+        return (
+          <div key={cell.key} style={cardStyle}>
+            <div style={{ display: 'grid', gridTemplateColumns: `minmax(28px, 1fr) ${TREND_CHIP_W_PX}px`, columnGap: 6, rowGap: 1, minWidth: 0 }}>
+              <span style={{ ...valueStyle, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', gridColumn: 1, gridRow: 1 }}>{cell.value}</span>
+              <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis', gridColumn: 1, gridRow: 2 }}>{cell.label}</span>
+              <TrendSpark cfg={cfg} buf={buf} metricKey={cell.key as MetricId} area={true}
+                style={{ gridColumn: 2, gridRow: '1 / 3', alignSelf: 'stretch', width: '100%', height: '100%', marginTop: 0, marginLeft: 0 }} />
+            </div>
           </div>
-          <span style={{ ...labelStyle, overflow: 'hidden', textOverflow: 'ellipsis' }}>{cell.label}</span>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

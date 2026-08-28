@@ -38,38 +38,58 @@ async function renderComp(el) {
 
 const t = (k) => k
 
-test('Grid：趋势条带与数值同一行（固定宽度右对齐芯片）', async () => {
+test('Grid：趋势条带为右侧通栏轨道（跨数值+标签两行，零线锚定内容底）', async () => {
   const cfg = { ...CONFIG_DEFAULTS, metricTrends: ['speedIn:5m'] }
   const p = await renderComp(React.createElement(GridLayout, {
     view: { activeCount: 0, todayCount: 0, todayIn: 0, todayOut: 0, todayCacheRead: 0, todayCacheWrite: 0, speedIn: 12, speedOut: 5 },
     cfg, t, buf: fedBuf(),
   }))
   try {
-    // 用户二次修正（Task 3c）：条带不再独占一行，与数值共用横向 flex 首行
+    // 悬空修复（用户修正）：条带不再夹在数值行与标签行之间（零线悬于卡 50% 高度），
+    // 改为右列通栏轨道——纵跨两行、撑满内容高，零线（条带底边）= 卡片内容底。
     const strips = p.container.querySelectorAll('.dsh-mdb-trend')
     assert.equal(strips.length, 1)
     const wrap = strips[0]
     assert.equal(wrap.style.position, 'relative')
-    assert.equal(wrap.style.width, '56px', '同行情内固定独立宽度')
-    assert.equal(wrap.style.marginLeft, 'auto', '条带右对齐于数值行')
-    assert.equal(wrap.style.flexShrink, '1', '条带可收缩（基准 56px，份额 ~99%：56×1 vs 数值×0.05）')
-    assert.equal(wrap.style.minWidth, '28px')
+    assert.equal(wrap.style.gridColumn, '2', '条带占右侧轨道列')
+    assert.equal(wrap.style.gridRow, '1 / 3', '条带纵跨数值行与标签行')
+    assert.equal(wrap.style.alignSelf, 'stretch', '轨道撑满两行总高')
+    assert.equal(wrap.style.height, '100%', '曲线铺满轨道高（不再钉在 16px）')
+    assert.equal(wrap.style.width, '100%', '宽度由轨道列（56px）约束')
     // 用户七次修正（Task 3h）：恒显底边线已删除，防回归反断言
     assert.equal(wrap.style.borderBottomWidth, '', '不应存在恒显底边线')
-    const rowEl = wrap.parentElement
-    assert.equal(rowEl.style.display, 'flex', '与数值同行')
-    const valueSpanInRow = rowEl.querySelector('span')
-    assert.notEqual(valueSpanInRow, null, '数值与条带同一父容器')
-    // 数值省略保护
-    assert.equal(valueSpanInRow.style.overflow, 'hidden')
-    assert.equal(valueSpanInRow.style.textOverflow, 'ellipsis')
-    // 数值保宽契约（侵入修复）：数值是极低权重收缩项（0.05），条带触及 28px 下限前
-    // 数值不参与收缩、不出现省略号；条带触底后溢出才由数值吸收。
-    assert.equal(valueSpanInRow.style.flexShrink, '0.05', '数值收缩权重远低于条带——条带先让位')
-    assert.equal(rowEl.style.alignItems, 'flex-end', '条带底边对齐文字底边')
+    // 卡片内容为两列网格：左列文字（数值上/标签下，28px 保底防截断），右列 56px 固定轨道
+    const grid = wrap.parentElement
+    assert.equal(grid.style.display, 'grid', '卡片内容为文字列 + 轨道列网格')
+    assert.equal(grid.style.gridTemplateColumns, 'minmax(28px, 1fr) 56px', '文字列 28px 保底、轨道列固定 56px')
+    assert.equal(grid.style.columnGap, '6px')
+    assert.equal(grid.style.rowGap, '1px')
+    assert.equal(grid.children.length, 3, '数值 + 标签 + 轨道条带')
+    const valueSpan = grid.children[0]
+    assert.equal(valueSpan.style.gridColumn, '1', '数值在左列上行')
+    assert.equal(valueSpan.style.gridRow, '1')
+    assert.equal(valueSpan.style.overflow, 'hidden')
+    assert.equal(valueSpan.style.textOverflow, 'ellipsis')
+    const labelSpan = grid.children[1]
+    assert.equal(labelSpan.style.gridColumn, '1', '标签在左列下行')
+    assert.equal(labelSpan.style.gridRow, '2')
+    // 曲线与文字分列——结构上不可能重叠（侵入修复的网格化表达）
     const svgInStrip = wrap.querySelector('svg')
     assert.equal(svgInStrip.querySelectorAll('path').length, 2)
     assert.equal(svgInStrip.getAttribute('preserveAspectRatio'), 'none')
+  } finally { await p.unmount() }
+})
+
+test('Grid：未配置趋势的卡片无轨道列（文字独占整卡宽）', async () => {
+  const cfg = { ...CONFIG_DEFAULTS, metricTrends: [] }
+  const p = await renderComp(React.createElement(GridLayout, {
+    view: { activeCount: 0, todayCount: 0, todayIn: 0, todayOut: 0, todayCacheRead: 0, todayCacheWrite: 0, speedIn: 12, speedOut: 5 },
+    cfg, t, buf: fedBuf(),
+  }))
+  try {
+    assert.equal(p.container.querySelectorAll('.dsh-mdb-trend').length, 0)
+    const card = p.container.firstElementChild.firstElementChild
+    assert.equal(card.style.display, 'flex', '无趋势卡片保持 flex 单列，不预留轨道')
   } finally { await p.unmount() }
 })
 
