@@ -8,6 +8,7 @@ import {
   SelectRow,
   SliderRow,
   SortableVisibleList,
+  TextRow,
   ToggleRow,
 } from './fields.tsx'
 
@@ -73,6 +74,12 @@ export function ConfigForm({ services }: { services: ClientServices }): React.Re
         checked={cfg.speedIncludeReasoning}
         writable={writable}
         onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
+      />
+      <TextRow
+        label={services.t('speedUnit')}
+        value={cfg.speedUnit ?? ''}
+        disabled={!writable}
+        onChange={(v) => services.setConfig('speedUnit', v)}
       />
       <ToggleRow
         label={services.t('usageIncludeSubagents')}

@@ -114,6 +114,27 @@ export function ToggleRow(props: {
   )
 }
 
+/** 文本输入行：速度单位等自由文本字段。受控，逐键写回（与滑杆同走本地覆盖 + 防抖持久化通道）。 */
+export function TextRow(props: {
+  label: string
+  value: string
+  disabled?: boolean
+  onChange: (value: string) => void
+}): React.ReactElement {
+  return (
+    <label style={rowStyle}>
+      <span style={{ whiteSpace: 'nowrap' }}>{props.label}</span>
+      <input
+        type="text"
+        value={props.value ?? ''}
+        disabled={props.disabled === true}
+        onChange={(e) => props.onChange(e.target.value)}
+        style={{ ...selectStyle, flex: 1, minWidth: 60 }}
+      />
+    </label>
+  )
+}
+
 /** 数值滑杆行。 */
 export function SliderRow(props: {
   label: string

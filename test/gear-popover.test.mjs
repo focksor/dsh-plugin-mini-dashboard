@@ -77,6 +77,29 @@ test('改布局经 setConfig 写扁平字段', async () => {
   } finally { await p.unmount() }
 })
 
+test('速度单位行：文本输入逐键 setConfig、只读禁用', async () => {
+  const { services, sets } = makeServices()
+  const p = await renderPopover(services)
+  try {
+    assert.ok(p.container.textContent.includes('#speedUnit'), '应有速度单位标签')
+    const input = p.container.querySelector('input[type=text]')
+    assert.ok(input, '应有速度单位文本输入行')
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      setter.call(input, 'tok')
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    assert.deepEqual(sets.at(-1), ['speedUnit', 'tok'])
+  } finally { await p.unmount() }
+
+  const ro = makeServices(false)
+  const q = await renderPopover(ro.services)
+  try {
+    const input = q.container.querySelector('input[type=text]')
+    assert.equal(input.disabled, true, '只读模式禁用输入')
+  } finally { await q.unmount() }
+})
+
 test('不可写时控件禁用且显示提示', async () => {
   const { services } = makeServices(false)
   const p = await renderPopover(services)
