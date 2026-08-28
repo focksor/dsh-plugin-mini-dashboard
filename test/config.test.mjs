@@ -27,6 +27,15 @@ test('非法值被拒绝', () => {
   assert.throws(() => Config({ refreshMs: 300 }))
 })
 
+// ===== speedUnit 速度单位（spec 2026-08-28）=====
+
+test('speedUnit 默认 t；空串与自定义值合法', () => {
+  assert.equal(CONFIG_DEFAULTS.speedUnit, 't')
+  assert.equal(Config({}).speedUnit, 't')
+  assert.equal(Config({ speedUnit: '' }).speedUnit, '', '空串合法（回退 num/s）')
+  assert.equal(Config({ speedUnit: 'tok' }).speedUnit, 'tok')
+})
+
 // ===== metricTrends 趋势线配置 =====
 
 test('metricTrends 默认值：速度两条', () => {

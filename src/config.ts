@@ -58,6 +58,8 @@ export interface MiniDashboardConfig {
   layout: 'compact' | 'grid' | 'detail'
   refreshMs: 1000 | 2000 | 5000 | 10000 | 30000
   speedScope: 'all' | 'current'
+  /** 速度单位后缀（speedIn/speedOut 共用）；空串回退 num/s */
+  speedUnit: string
   activeVisible: boolean
   todaySessionsVisible: boolean
   speedInVisible: boolean
@@ -97,6 +99,7 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   layout: 'grid',
   refreshMs: 2000,
   speedScope: 'current',
+  speedUnit: 't',
   activeVisible: true,
   todaySessionsVisible: true,
   speedInVisible: true,
@@ -177,6 +180,7 @@ export const Config = z.object({
   layout: z.union(['compact', 'grid', 'detail']).default('grid'),
   refreshMs: z.union([1000, 2000, 5000, 10000, 30000]).default(2000),
   speedScope: z.union(['all', 'current']).default('current'),
+  speedUnit: z.string().default('t'),
   activeVisible: z.boolean().default(true),
   todaySessionsVisible: z.boolean().default(true),
   speedInVisible: z.boolean().default(true),
