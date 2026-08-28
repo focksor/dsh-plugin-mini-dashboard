@@ -1,30 +1,56 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ClientServices } from './services.ts'
-import {
-  Divider,
-  GridColumnsRow,
-  REFRESH_CHOICES,
-  SectionCaption,
-  SelectRow,
-  SliderRow,
-  SortableVisibleList,
-  ToggleRow,
-} from './fields.tsx'
+import { pickPopoverX } from '../core/position.ts'
+import { ConfigForm } from './configForm.tsx'
 
 export interface GearPopoverProps {
   services: ClientServices
   onClose: () => void
 }
 
-/** 悬浮窗侧边的配置面板：写在悬浮窗左侧展开，不遮挡本体调整效果。 */
+/**
+ * 悬浮窗侧边的配置面板：默认写在悬浮窗左侧展开，不遮挡本体调整效果。
+ * 表单本体与「设置」页共享 ConfigForm（以设置页字段结构为准）；此组件只负责
+ * 弹层外壳 —— 遮罩关闭与视口定位。悬浮窗贴近视口左缘时左侧放不下整个面板，
+ * 挂载后在绘制前测量实际宽度，通过 pickPopoverX 决定翻到右侧或夹回视口
+ * （见 position.ts），用 translateX 平移到位（offsetLeft/offsetWidth 不含
+ * transform，重复测量不会叠加偏移）。
+ */
 export function GearPopover({ services, onClose }: GearPopoverProps): React.ReactElement {
-  const cfg = services.getConfig()
-  const writable = services.configWritable
-  const [writeErr, setWriteErr] = useState<string | null>(services.writeErrorBox.current)
-  useEffect(
-    () => services.subscribeWriteErrors(() => setWriteErr(services.writeErrorBox.current)),
-    [services],
-  )
+  const popRef = useRef<HTMLDivElement | null>(null)
+  /** 面板基线位置（旧 left 展开样式）到目标落点的横向平移量；0/未知时不写。 */
+  const [shiftX, setShiftX] = useState<number | null>(null)
+  const placeIfOffscreen = useCallback((): void => {
+    const el = popRef.current
+    if (el === null) return
+    const parent = el.parentElement
+    if (parent === null) return
+    const vw = window.innerWidth
+    // offsetWidth/layout box：jsdom 等无布局环境测得 0 时保持原状不修正
+    const w = el.offsetWidth
+    if (!(w > 0) || !(vw > 0)) return
+    const pr = parent.getBoundingClientRect()
+    // 绝对定位的偏移量以父元素 padding box 为参照；border 左宽即两坐标系差
+    let borderLeft = 0
+    try {
+      borderLeft = Number.parseFloat(window.getComputedStyle(parent).borderLeftWidth) || 0
+    } catch {
+      borderLeft = 0
+    }
+    // 弹层当前未平移时的视口左缘 = padding box 原点 + CSS 偏移（不含 transform）
+    const baseLeft = pr.left + borderLeft + el.offsetLeft
+    const target = pickPopoverX(vw, pr.left, pr.right, w)
+    const dx = Math.round(target.x - baseLeft)
+    if (!Number.isFinite(dx)) return
+    setShiftX((prev) => (prev !== null && prev === dx ? prev : dx))
+  }, [])
+  useLayoutEffect(() => {
+    placeIfOffscreen()
+  }, [placeIfOffscreen])
+  useEffect(() => {
+    window.addEventListener('resize', placeIfOffscreen)
+    return () => window.removeEventListener('resize', placeIfOffscreen)
+  }, [placeIfOffscreen])
 
   return (
     <>
@@ -34,12 +60,14 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         data-testid="dsh-mdb-backdrop"
       />
       <div
+        ref={popRef}
         className="dsh-mdb-popover"
         style={{
           position: 'absolute',
           right: 'calc(100% + 14px)',
           top: -6,
           zIndex: 60,
+          ...(shiftX !== null && shiftX !== 0 ? { transform: `translateX(${shiftX}px)` } : {}),
           display: 'flex',
           flexDirection: 'column',
           gap: 6,
@@ -57,92 +85,7 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <SectionCaption text={services.t('secBase')} />
-        <ToggleRow
-          label={services.t('master')}
-          checked={cfg.enabled}
-          writable={writable}
-          onChange={(v) => services.setConfig('enabled', v)}
-        />
-        <SectionCaption text={services.t('secBehavior')} />
-        <SelectRow
-          label={services.t('layout')}
-          value={cfg.layout}
-          disabled={!writable}
-          onChange={(v) => services.setConfig('layout', v)}
-          options={[
-            { value: 'compact', label: services.t('compact') },
-            { value: 'grid', label: services.t('grid') },
-            { value: 'detail', label: services.t('detail') },
-          ]}
-        />
-        <SelectRow
-          label={services.t('refresh')}
-          value={String(cfg.refreshMs)}
-          disabled={!writable}
-          onChange={(v) => services.setConfig('refreshMs', Number(v))}
-          options={REFRESH_CHOICES.map((ms) => ({ value: String(ms), label: `${ms / 1000}s` }))}
-        />
-        <SelectRow
-          label={services.t('speedScope')}
-          value={cfg.speedScope}
-          disabled={!writable}
-          onChange={(v) => services.setConfig('speedScope', v)}
-          options={[
-            { value: 'all', label: services.t('allSessions') },
-            { value: 'current', label: services.t('currentSession') },
-          ]}
-        />
-        <ToggleRow
-          label={services.t('speedIncludeThinking')}
-          checked={cfg.speedIncludeReasoning}
-          writable={writable}
-          onChange={(v) => services.setConfig('speedIncludeReasoning', v)}
-        />
-        <GridColumnsRow cfg={cfg} services={services} />
-        <SliderRow
-          label={services.t('fgTransparency')}
-          value={cfg.fgTransparency}
-          min={0}
-          max={100}
-          writable={writable}
-          onChange={(v) => services.setConfig('fgTransparency', v)}
-        />
-        <ToggleRow
-          label={services.t('snapToEdge')}
-          checked={cfg.snapToEdge}
-          writable={writable}
-          onChange={(v) => services.setConfig('snapToEdge', v)}
-        />
-        <SliderRow
-          label={services.t('snapThreshold')}
-          value={cfg.snapThreshold}
-          min={8}
-          max={80}
-          step={8}
-          suffix="px"
-          writable={writable && cfg.snapToEdge}
-          onChange={(v) => services.setConfig('snapThreshold', v)}
-        />
-        <SliderRow
-          label={services.t('bgTransparency')}
-          value={cfg.bgTransparency}
-          min={0}
-          max={100}
-          writable={writable}
-          onChange={(v) => services.setConfig('bgTransparency', v)}
-        />
-        <Divider />
-        <SectionCaption text={services.t('secShow')} trailing={services.t('trendLabel')} />
-        <SortableVisibleList cfg={cfg} services={services} />
-        {!writable ? (
-          <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>
-        ) : null}
-        {writeErr !== null ? (
-          <div style={{ color: '#e5484d', fontSize: 10 }}>
-            {services.t('writeFailed')}: {writeErr}
-          </div>
-        ) : null}
+        <ConfigForm services={services} />
       </div>
     </>
   )

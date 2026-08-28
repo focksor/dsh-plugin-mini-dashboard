@@ -61,3 +61,26 @@ test('显示项标题右侧带趋势线列标识', async () => {
     assert.ok(p.container.textContent.includes('#trendLabel'), '显示项标题行应渲染趋势线标识（#trendLabel）')
   } finally { await p.unmount() }
 })
+
+// —— 与悬浮窗 ⚙ 弹层的同构回归（共享 ConfigForm，字段结构以设置页为准）——
+
+test('设置页渲染「外观」分组与共享配置提示', async () => {
+  const { services } = makeServices()
+  const p = await renderPage(services)
+  try {
+    const text = p.container.textContent
+    assert.ok(text.includes('#secLook'), '应有「外观」独立分组（吸附/阈值/透明度归属）')
+    assert.ok(text.includes('#configHint'), '底部应有「面板浮层与设置共享同一份配置」提示')
+  } finally { await p.unmount() }
+})
+
+test('写失败时设置页显示写入失败摘要（与悬浮窗统一）', async () => {
+  const { services } = makeServices()
+  services.writeErrorBox.current = 'disk full'
+  const p = await renderPage(services)
+  try {
+    const text = p.container.textContent
+    assert.ok(text.includes('#writeFailed'), '应渲染写入失败标签')
+    assert.ok(text.includes('disk full'), '应带出失败原因')
+  } finally { await p.unmount() }
+})
