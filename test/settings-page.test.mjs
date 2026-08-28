@@ -53,3 +53,11 @@ test('设置页根节点充满宽度且无 maxWidth 截短', async () => {
     assert.equal(rootEl.style.maxWidth, '', '根节点不得残留 maxWidth 上限')
   } finally { await p.unmount() }
 })
+
+test('显示项标题右侧带趋势线列标识', async () => {
+  const { services } = makeServices()
+  const p = await renderPage(services)
+  try {
+    assert.ok(p.container.textContent.includes('#trendLabel'), '显示项标题行应渲染趋势线标识（#trendLabel）')
+  } finally { await p.unmount() }
+})

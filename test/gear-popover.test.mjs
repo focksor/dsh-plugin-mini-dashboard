@@ -56,6 +56,7 @@ test('浮层渲染布局/刷新/速度范围控件与 7 个显隐开关', async 
     assert.equal(p.container.querySelectorAll('select').length, 6, '4 个全局 + 2 行速度趋势下拉')
     assert.equal(p.container.querySelectorAll('input[type=checkbox]').length, 11) // 主开关+思维包含+吸附+8指标行(读写分开)
     assert.ok(p.container.textContent.includes('#layout'))
+    assert.ok(p.container.textContent.includes('#trendLabel'), '显示项标题右侧应有趋势线标识')
   } finally { await p.unmount() }
 })
 

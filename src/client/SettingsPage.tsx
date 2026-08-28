@@ -105,7 +105,7 @@ export function SettingsPage({ services }: SettingsPageProps): React.ReactElemen
         onChange={(v) => services.setConfig('bgTransparency', v)}
       />
       <Divider />
-      <SectionCaption text={services.t('secShow')} />
+      <SectionCaption text={services.t('secShow')} trailing={services.t('trendLabel')} />
       <SortableVisibleList cfg={cfg} services={services} />
       {!writable ? (
         <div style={{ opacity: 0.7, fontSize: 11 }}>{services.t('configUnavailable')}</div>

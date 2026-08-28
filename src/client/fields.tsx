@@ -48,11 +48,12 @@ const selectStyle: React.CSSProperties = {
   padding: '1px 4px',
 }
 
-export function SectionCaption({ text }: { text: string }): React.ReactElement {
+export function SectionCaption({ text, trailing }: { text: string; trailing?: string }): React.ReactElement {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, opacity: 0.55 }}>
       <span>{text}</span>
       <span style={{ flex: 1, borderTop: '1px solid color-mix(in srgb, currentColor 12%, transparent)' }} />
+      {trailing !== undefined ? <span>{trailing}</span> : null}
     </div>
   )
 }

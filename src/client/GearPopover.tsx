@@ -133,7 +133,7 @@ export function GearPopover({ services, onClose }: GearPopoverProps): React.Reac
           onChange={(v) => services.setConfig('bgTransparency', v)}
         />
         <Divider />
-        <SectionCaption text={services.t('secShow')} />
+        <SectionCaption text={services.t('secShow')} trailing={services.t('trendLabel')} />
         <SortableVisibleList cfg={cfg} services={services} />
         {!writable ? (
           <div style={{ opacity: 0.7 }}>{services.t('configUnavailable')}</div>

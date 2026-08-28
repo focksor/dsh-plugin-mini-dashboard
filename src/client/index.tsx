@@ -58,6 +58,7 @@ const DICT = {
     trend1m: '1分',
     trend3m: '3分',
     trend5m: '5分',
+    trendLabel: '趋势线',
   },
   en: {
     active: 'Active',
@@ -92,6 +93,7 @@ const DICT = {
     trend1m: '1m',
     trend3m: '3m',
     trend5m: '5m',
+    trendLabel: 'Trendline',
   },
 } as const
 
