@@ -53,7 +53,7 @@ test('浮层渲染布局/刷新/速度范围控件与 7 个显隐开关', async 
   const { services } = makeServices()
   const p = await renderPopover(services)
   try {
-    assert.equal(p.container.querySelectorAll('select').length, 12, '4 个全局 + 8 行趋势下拉')
+    assert.equal(p.container.querySelectorAll('select').length, 6, '4 个全局 + 2 行速度趋势下拉')
     assert.equal(p.container.querySelectorAll('input[type=checkbox]').length, 11) // 主开关+思维包含+吸附+8指标行(读写分开)
     assert.ok(p.container.textContent.includes('#layout'))
   } finally { await p.unmount() }
@@ -96,18 +96,18 @@ test('点击遮罩触发 onClose', async () => {
   await act(async () => root.unmount())
 })
 
-test('#trend 趋势下拉整组写回：原位替换保序', async () => {
+test('#trend 趋势下拉整组写回：原位替换保序（三档选项）', async () => {
   const { services, sets } = makeServices()
   const p = await renderPopover(services)
   try {
     const sel = p.container.querySelector('[aria-label="speedIn-trend"]')
     assert.equal(sel.value, '5m', '初始值来自配置')
-    assert.equal(sel.options.length, 7, '关闭+六档范围')
+    assert.equal(sel.options.length, 4, '关闭+三档范围')
     await act(async () => {
-      sel.value = '1h'
+      sel.value = '3m'
       sel.dispatchEvent(new window.Event('change', { bubbles: true }))
     })
-    assert.deepEqual(sets[0], ['metricTrends', ['speedIn:1h', 'speedOut:5m']])
+    assert.deepEqual(sets[0], ['metricTrends', ['speedIn:3m', 'speedOut:5m']])
   } finally { await p.unmount() }
 })
 
@@ -124,21 +124,40 @@ test('#trend 选关闭即整组移除该指标', async () => {
   } finally { await p.unmount() }
 })
 
-test('#trend 未配置过的指标从尾部追加；不可写时禁用', async () => {
-  const { services, sets } = makeServices()
-  const p = await renderPopover(services)
+test('#trend 速度行从尾部追加未配置项；非速度行不再有下拉', async () => {
+  const setsTail = []
+  const value = {
+    enabled: true, layout: 'grid', refreshMs: 2000, speedScope: 'current',
+    includeSubSessions: false, cacheSplit: false,
+    activeVisible: true, todaySessionsVisible: true, speedInVisible: true,
+    speedOutVisible: true, todayInVisible: true, todayOutVisible: true, todayCacheVisible: true,
+    metricTrends: ['speedIn:5m'],
+  }
+  const tailServices = {
+    writeErrorBox: { current: null }, sessions: undefined,
+    getConfig: () => value,
+    subscribeConfig: () => () => {},
+    subscribeWriteErrors: () => () => {},
+    setConfig: (field, val) => setsTail.push([field, val]),
+    configWritable: true,
+    t: (k) => `#${k}`,
+    interval: () => () => {},
+  }
+  const p = await renderPopover(tailServices)
   try {
-    const sel = p.container.querySelector('[aria-label="active-trend"]')
+    assert.equal(p.container.querySelector('[aria-label="active-trend"]'), null, '非速度指标不渲染趋势下拉')
+    assert.equal(p.container.querySelectorAll('[aria-label$="-trend"]').length, 2, '仅两个速度行有下拉')
+    const sel = p.container.querySelector('[aria-label="speedOut-trend"]')
     assert.equal(sel.value, 'off')
     await act(async () => {
-      sel.value = '30m'
+      sel.value = '1m'
       sel.dispatchEvent(new window.Event('change', { bubbles: true }))
     })
-    assert.deepEqual(sets[0], ['metricTrends', ['speedIn:5m', 'speedOut:5m', 'active:30m']])
-    const ro = makeServices(false).services
-    const q = await renderPopover(ro)
-    try {
-      for (const s of q.container.querySelectorAll('select')) assert.equal(s.disabled, true)
-    } finally { await q.unmount() }
+    assert.deepEqual(setsTail[0], ['metricTrends', ['speedIn:5m', 'speedOut:1m']])
   } finally { await p.unmount() }
+  const ro = makeServices(false).services
+  const q = await renderPopover(ro)
+  try {
+    for (const s of q.container.querySelectorAll('select')) assert.equal(s.disabled, true)
+  } finally { await q.unmount() }
 })

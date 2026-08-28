@@ -1,18 +1,15 @@
 import React from 'react'
-import { METRIC_BASE_ORDER, encodeTrendToken, parseTrendToken, trendMap, type MetricId, type MiniDashboardConfig, type TrendRange } from '../config.ts'
+import { METRIC_BASE_ORDER, TREND_METRIC_IDS, encodeTrendToken, parseTrendToken, trendMap, type MetricId, type MiniDashboardConfig, type TrendRange } from '../config.ts'
 import type { ClientServices } from './services.ts'
 
 export const REFRESH_CHOICES: MiniDashboardConfig['refreshMs'][] = [1000, 2000, 5000, 10000, 30000]
 
-/** 趋势范围选项：off=关闭；其余为 spec 六档。 */
+/** 趋势范围选项：off=关闭；2026-08-27 收缩为速度专属三档。 */
 export const TREND_OPTIONS: Array<{ value: string; key: string }> = [
   { value: 'off', key: 'trendOff' },
   { value: '1m', key: 'trend1m' },
+  { value: '3m', key: 'trend3m' },
   { value: '5m', key: 'trend5m' },
-  { value: '30m', key: 'trend30m' },
-  { value: '1h', key: 'trend1h' },
-  { value: '5h', key: 'trend5h' },
-  { value: '1d', key: 'trend1d' },
 ]
 
 /** 趋势选择 → 整组 token 数组（原位替换保序；off 移除；新指标追加尾部）。 */
@@ -272,19 +269,21 @@ export function SortableVisibleList({ cfg, services }: FieldProps): FieldProps['
               />
               <span>{services.t(id)}</span>
             </label>
-            <select
-              aria-label={`${id}-trend`}
-              disabled={!services.configWritable}
-              value={trendMap(cfg).get(id) ?? 'off'}
-              onChange={(e2) => services.setConfig('metricTrends', nextTrendTokens(cfg, id, e2.target.value))}
-              style={{ ...selectStyle, flexShrink: 0 }}
-            >
-              {TREND_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value} style={OPTION_STYLE}>
-                  {services.t(opt.key)}
-                </option>
-              ))}
-            </select>
+            {(TREND_METRIC_IDS as readonly string[]).includes(id) ? (
+              <select
+                aria-label={`${id}-trend`}
+                disabled={!services.configWritable}
+                value={trendMap(cfg).get(id) ?? 'off'}
+                onChange={(e2) => services.setConfig('metricTrends', nextTrendTokens(cfg, id, e2.target.value))}
+                style={{ ...selectStyle, flexShrink: 0 }}
+              >
+                {TREND_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} style={OPTION_STYLE}>
+                    {services.t(opt.key)}
+                  </option>
+                ))}
+              </select>
+            ) : null}
           </div>
         )
       })}

@@ -56,11 +56,8 @@ const DICT = {
     writeFailed: '写入失败',
     trendOff: '关闭',
     trend1m: '1分',
+    trend3m: '3分',
     trend5m: '5分',
-    trend30m: '30分',
-    trend1h: '1时',
-    trend5h: '5时',
-    trend1d: '1天',
   },
   en: {
     active: 'Active',
@@ -93,11 +90,8 @@ const DICT = {
     writeFailed: 'Write failed',
     trendOff: 'Off',
     trend1m: '1m',
+    trend3m: '3m',
     trend5m: '5m',
-    trend30m: '30m',
-    trend1h: '1h',
-    trend5h: '5h',
-    trend1d: '1d',
   },
 } as const
 
