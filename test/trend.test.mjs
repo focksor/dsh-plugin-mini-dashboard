@@ -70,7 +70,7 @@ const coords = (line) => {
   return out
 }
 
-test('sparkPaths 变化序列铺满 min/max 带：lo→底 88、hi→顶 12', () => {
+test('sparkPaths 含零窗口零值锚定条带底边：0→贴底 98.5、hi→顶 12（消除零点悬浮）', () => {
   const now = 1_800_000_000_000
   const p = sparkPaths([
     { t: now - 60_000, v: 0 },
@@ -78,9 +78,40 @@ test('sparkPaths 变化序列铺满 min/max 带：lo→底 88、hi→顶 12', ()
     { t: now, v: 10 },
   ], 120_000, now)
   const ys = coords(p.line).map((c) => c.y)
+  assert.ok(Math.abs(ys[0] - 98.5) < 0.5, `零值应贴底 98.5 ${ys[0]}`)
+  assert.ok(Math.abs(ys[1] - 56) < 0.5, `半值应在线性位 56 ${ys[1]}`)
+  assert.ok(Math.abs(ys[2] - 12) < 0.5, `hi 应在 12 ${ys.at(-1)}`)
+})
+
+test('sparkPaths 空闲+爆发真实形态：整段零值贴底，仅峰值抬升', () => {
+  const now = 1_800_000_000_000
+  const seq = [0, 0, 0, 120, 95, 0, 0]
+  const p = sparkPaths(seq.map((v, i) => ({ t: now - (seq.length - 1 - i) * 10_000, v })), 300_000, now)
+  const pairs = coords(p.line)
+  pairs.forEach((c, i) => {
+    if (seq[i] === 0) assert.ok(Math.abs(c.y - 98.5) < 0.5, `零值应贴底 ${JSON.stringify(c)}`)
+  })
+  assert.ok(Math.abs(pairs[3].y - 12) < 0.5, `峰值应在 12 ${pairs[3].y}`)
+})
+
+test('sparkPaths 非零窗口维持 min/max 铺满：lo→88、hi→12（累计值可见性不回退）', () => {
+  const now = 1_800_000_000_000
+  const p = sparkPaths([
+    { t: now - 60_000, v: 48_000 },
+    { t: now - 30_000, v: 48_040 },
+    { t: now, v: 48_080 },
+  ], 120_000, now)
+  const ys = coords(p.line).map((c) => c.y)
   assert.ok(Math.abs(ys[0] - 88) < 0.5, `lo 应在 88 ${ys[0]}`)
   assert.ok(Math.abs(ys[1] - 50) < 0.5, `中值应在 50 ${ys[1]}`)
   assert.ok(Math.abs(ys[2] - 12) < 0.5, `hi 应在 12 ${ys.at(-1)}`)
+  // 紧贴正值窗口（lo 距零远、span 极小）同样走铺满分支，不误触发零锚定
+  const tight = sparkPaths([
+    { t: now - 60_000, v: 5 },
+    { t: now, v: 6 },
+  ], 120_000, now)
+  const tys = coords(tight.line).map((c) => c.y)
+  assert.ok(Math.abs(tys[0] - 88) < 0.5 && Math.abs(tys[1] - 12) < 0.5, JSON.stringify(tys))
 })
 
 test('sparkPaths 持平序列贴底（不分正负），不再画悬空中线', () => {

@@ -69,13 +69,17 @@ export class TrendBuffer {
 const PAD = 0.12
 /** 底边绘制上收量：防 stroke 半像素被 overflow:hidden 裁掉；持平序列贴此线。 */
 const Y_FLOOR_DRAW = 0.985
+/** 零锚定触发阈值：窗口 lo 非负且 ≤ 跨度 5% 时视作「含零窗口」，0 值锚定条带底边。 */
+const ZERO_ANCHOR_RATIO = 0.05
 
 /**
  * 序列 → SVG path（viewBox 0..100 × 0..100）。X 按 [now-rangeMs, now] 绝对时间映射
- * （右缘=最新，缓冲年轻时贴右留空）。Y 归一化分两支（六次用户修正：统一铺满语义，
- * 无绝对 0 锚定分支）：
- * - 变化序列（不分正负）：按窗口 [min,max] 双侧 PAD 铺满条带——lo→底 88%、
- *   hi→顶 12%，高值朝上；
+ * （右缘=最新，缓冲年轻时贴右留空）。Y 归一化分三支：
+ * - 含零窗口（lo 非负且 ≤ 跨度 5%）：0 值锚定条带底边（y=1，写入前 clamp 到
+ *   Y_FLOOR_DRAW），hi 留顶部 PAD 余量——速度序列空闲归零，纯铺满会把零段悬在
+ *   88% 处脱离底缘；锚定后零段贴底、峰值仍留呼吸空间；
+ * - 其余变化序列（lo≫0 的累计值、含负值兜底）：按窗口 [min,max] 双侧 PAD 铺满
+ *   ——lo→底 88%、hi→顶 12%，高值朝上，可见性语义不回退；
  * - 持平退化（span≤0，不分正负）：全部点画在 Y_FLOOR_DRAW 贴底，不画悬空中线。
  * points<2 返回空串。
  */
@@ -93,15 +97,19 @@ export function sparkPaths(
   }
   const xOf = (t: number): number =>
     Math.min(Math.max((t - (nowMs - rangeMs)) / rangeMs, 0), 1)
+  const span = hi - lo
   const flat = !(hi > lo)
+  const anchorZero = !flat && lo >= 0 && lo <= span * ZERO_ANCHOR_RATIO
   const yOf: (v: number) => number = flat
     ? (): number => Y_FLOOR_DRAW
-    : (v: number): number => {
-        const clipped = Math.min(Math.max(v, lo), hi)
-        return 1 - (PAD + ((clipped - lo) / (hi - lo)) * (1 - 2 * PAD))
-      }
-  // y 写入前统一 clamp 到 Y_FLOOR_DRAW：持平分支恰在此线；铺满分支天然落在 [12,88]，
-  // clamp 作为兜底防线，防未来改动把点送出条带底缘被 overflow:hidden 裁半像素。
+    : anchorZero
+      ? (v: number): number => 1 - (Math.min(Math.max(v, 0), hi) / hi) * (1 - PAD)
+      : (v: number): number => {
+          const clipped = Math.min(Math.max(v, lo), hi)
+          return 1 - (PAD + ((clipped - lo) / span) * (1 - 2 * PAD))
+        }
+  // y 写入前统一 clamp 到 Y_FLOOR_DRAW：持平分支恰在此线；零锚定分支的 0 值（y=1）
+  // 与铺满分支的 [12,88] 都经此兜底，防点被送出条带底缘被 overflow:hidden 裁半像素。
   const pyOf = (y: number): number => Math.min(y, Y_FLOOR_DRAW) * 100
   let line = ''
   for (let i = 0; i < points.length; i++) {
