@@ -38,12 +38,12 @@ interface MetricCell {
   label: string
 }
 
-function cellValues(view: DashView, key: MetricId): Array<{ labelKey: string; value: string }> {
+function cellValues(view: DashView, key: MetricId, unit: string): Array<{ labelKey: string; value: string }> {
   switch (key) {
     case 'active': return [{ labelKey: 'active', value: String(view.activeCount) }]
     case 'todaySessions': return [{ labelKey: 'todaySessions', value: String(view.todayCount) }]
-    case 'speedIn': return [{ labelKey: 'speedIn', value: formatRate(view.speedIn) }]
-    case 'speedOut': return [{ labelKey: 'speedOut', value: formatRate(view.speedOut) }]
+    case 'speedIn': return [{ labelKey: 'speedIn', value: formatRate(view.speedIn, unit) }]
+    case 'speedOut': return [{ labelKey: 'speedOut', value: formatRate(view.speedOut, unit) }]
     case 'todayIn': return [{ labelKey: 'todayIn', value: formatTokens(view.todayIn) }]
     case 'todayOut': return [{ labelKey: 'todayOut', value: formatTokens(view.todayOut) }]
     case 'cacheRead': return [{ labelKey: 'cacheRead', value: formatTokens(view.todayCacheRead) }]
@@ -68,7 +68,7 @@ export function metricCells(view: DashView, cfg: MiniDashboardConfig, t: LayoutP
   const cells: MetricCell[] = []
   for (const key of cfg.metricOrder ?? []) {
     if (!cfg[VIS_FLAG[key]]) continue
-    for (const item of cellValues(view, key)) {
+    for (const item of cellValues(view, key, cfg.speedUnit)) {
       cells.push({ key, value: item.value, label: t(item.labelKey) })
     }
   }

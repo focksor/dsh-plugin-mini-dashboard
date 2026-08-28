@@ -93,6 +93,27 @@ test('Grid：未配置趋势的卡片无轨道列（文字独占整卡宽）', a
   } finally { await p.unmount() }
 })
 
+test('速度卡片按 speedUnit 渲染 num+unit/s；空单位回退 num/s', async () => {
+  const view = { activeCount: 0, todayCount: 0, todayIn: 0, todayOut: 0, todayCacheRead: 0, todayCacheWrite: 0, speedIn: 12, speedOut: 5 }
+  const render = (cfg) => renderComp(React.createElement(GridLayout, { view, cfg, t }))
+  // 数字格式契约不变：<100 保留 1 位小数（12 → 12.0、5 → 5.0），仅后缀随单位
+  const def = await render({ ...CONFIG_DEFAULTS, metricTrends: [] })
+  try {
+    assert.ok(def.container.textContent.includes('12.0t/s'), `默认单位 t：${def.container.textContent}`)
+    assert.ok(def.container.textContent.includes('5.0t/s'), '输出速度共用同一单位')
+  } finally { await def.unmount() }
+  const custom = await render({ ...CONFIG_DEFAULTS, metricTrends: [], speedUnit: 'tok' })
+  try {
+    assert.ok(custom.container.textContent.includes('12.0tok/s'))
+    assert.ok(custom.container.textContent.includes('5.0tok/s'))
+  } finally { await custom.unmount() }
+  const empty = await render({ ...CONFIG_DEFAULTS, metricTrends: [], speedUnit: '' })
+  try {
+    assert.ok(empty.container.textContent.includes('12.0/s'), '空单位回退 num/s')
+    assert.equal(empty.container.textContent.includes('12.0t/s'), false)
+  } finally { await empty.unmount() }
+})
+
 test('Detail：仅描边一条 path 且不破坏行结构', async () => {
   const cfg = { ...CONFIG_DEFAULTS, layout: 'detail', metricTrends: ['speedIn:5m', 'speedOut:5m'] }
   const p = await renderComp(React.createElement(DetailLayout, {

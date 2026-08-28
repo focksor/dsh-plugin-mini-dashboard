@@ -313,17 +313,17 @@ test('#9 思考中（usage 未到达）流式估算输出速度 >0', async () =>
   const m = makeServices()
   const p = await renderOverlay(m.services)
   try {
-    // 静止阶段：无 partial、累计不变 → 速度为 0/s
+    // 静止阶段：无 partial、累计不变 → 速度为 0t/s（默认单位 t）
     await act(async () => m.tick())
     const idle = speedOutValue(document.body)
-    assert.equal(idle, '0/s', `静止时应为 0/s，实际 ${idle}`)
+    assert.equal(idle, '0t/s', `静止时应为 0t/s，实际 ${idle}`)
     // 模拟思考：reasoning 增量持续到达，而 tokenUsage 全程不变
     m.setPartial({ turn: 1, step: 1, blocks: [{ kind: 'reasoning', text: 'r'.repeat(40) }] })
     await act(async () => m.tick())
     m.setPartial({ turn: 1, step: 1, blocks: [{ kind: 'reasoning', text: 'r'.repeat(400) }] })
     await act(async () => m.tick())
     const during = speedOutValue(document.body)
-    assert.ok(during !== null && !during.startsWith('0/'), `思考中应显示非零估算速度，实际 ${during}`)
+    assert.ok(during !== null && !during.startsWith('0t/'), `思考中应显示非零估算速度，实际 ${during}`)
   } finally { await p.unmount() }
 })
 
@@ -336,7 +336,7 @@ test('#9 关闭“包含思考”后 reasoning 不计入估算', async () => {
     m.setPartial({ turn: 1, step: 1, blocks: [{ kind: 'reasoning', text: 'r'.repeat(400) }] })
     await act(async () => m.tick())
     const during = speedOutValue(document.body)
-    assert.equal(during, '0/s', `纯 reasoning 增长且开关关闭时应为 0/s，实际 ${during}`)
+    assert.equal(during, '0t/s', `纯 reasoning 增长且开关关闭时应为 0t/s，实际 ${during}`)
   } finally { await p.unmount() }
 })
 
