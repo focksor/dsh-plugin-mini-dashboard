@@ -112,6 +112,11 @@ test('速度卡片按 speedUnit 渲染 num+unit/s；空单位回退 num/s', asyn
     assert.ok(empty.container.textContent.includes('12.0/s'), '空单位回退 num/s')
     assert.equal(empty.container.textContent.includes('12.0t/s'), false)
   } finally { await empty.unmount() }
+  // 用户修正回归：单位空格原样保留（走 .testout 构建产物的真实显示路径）
+  const spaced = await render({ ...CONFIG_DEFAULTS, metricTrends: [], speedUnit: ' t' })
+  try {
+    assert.ok(spaced.container.textContent.includes('12.0 t/s'), `空格应保留：${spaced.container.textContent}`)
+  } finally { await spaced.unmount() }
 })
 
 test('Detail：仅描边一条 path 且不破坏行结构', async () => {

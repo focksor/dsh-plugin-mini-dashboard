@@ -90,6 +90,13 @@ test('速度单位行：文本输入逐键 setConfig、只读禁用', async () =
       input.dispatchEvent(new window.Event('input', { bubbles: true }))
     })
     assert.deepEqual(sets.at(-1), ['speedUnit', 'tok'])
+    // 用户修正回归：输入含空格的单位原样入库，不 strip
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+      setter.call(input, ' t')
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
+    assert.deepEqual(sets.at(-1), ['speedUnit', ' t'])
   } finally { await p.unmount() }
 
   const ro = makeServices(false)
