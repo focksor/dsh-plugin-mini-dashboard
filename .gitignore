@@ -1,3 +1,4 @@
 node_modules/
 lib/
 .testout/
+.pnpm-store/
