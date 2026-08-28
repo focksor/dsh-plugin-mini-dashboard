@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-08-28
+
+### 变更
+
+- 发布 workflow 适配 npm Trusted Publishing（OIDC）：发布改由 npm CLI ≥ 11.5.1 自动完成 OIDC 认证，无需 `NPM_TOKEN`；Node 22 → 24，release 构建禁用包管理器缓存；新增 npm 版本与 `repository.url` 前置校验；公开包 provenance 自动生成。
+
 ## [0.1.0] - 2026-08-28
 
 首个发布版本：DSH web 侧边栏「设置」行上方的会话 / token 迷你仪表盘。
@@ -44,5 +50,6 @@
 - 高度拉伸后指标内容组在容器内垂直居中。
 - 齿轮弹层锚定不裁剪，齿轮点击不再劫持拖动，拉伸手柄置顶。
 
-[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/focksor/dsh-plugin-mini-dashboard/releases/tag/v0.1.0
