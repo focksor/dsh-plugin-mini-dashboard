@@ -53,7 +53,7 @@ speedIn 与 speedOut 共用同一单位（一个配置字段管两个速度指�
 |---|---|
 | unit 传入非字符串（含 undefined） | 视同空，后缀 `/s` |
 | unit 为纯空白 | trim 后为空 → 后缀 `/s` |
-| 落盘 speedUnit 非字符串 | schema 兜底取默认 `'t'` |
+| 落盘 speedUnit 非字符串 | 客户端合并不做 schema 重校验；formatRate 的 typeof 防御视同空 → 后缀 `/s`，不抛错 |
 | 旧配置无 speedUnit 键 | 合并默认 `'t'` |
 | 只读模式（configWritable=false） | TextRow 禁用，不可写 |
 
