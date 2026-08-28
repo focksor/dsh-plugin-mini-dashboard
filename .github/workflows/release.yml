@@ -5,26 +5,42 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
-  id-token: write
+  contents: write   # 创建 GitHub Release
+  id-token: write   # Trusted Publishing（OIDC）必需
 
 jobs:
   release:
+    # Trusted Publishing 仅支持 GitHub 托管 runner（self-hosted 不支持）
     name: 验证并发布（npm + GitHub Release）
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: 安装 pnpm（版本读自 package.json 的 packageManager 字段）
         uses: pnpm/action-setup@v4
 
-      - name: 安装 Node 22（含 pnpm store 缓存与 npm registry 配置）
-        uses: actions/setup-node@v4
+      # Trusted Publishing 要求 npm ≥ 11.5.1（Node ≥ 22.14）；
+      # 官方示例使用 Node 24，且 release 构建禁用包管理器缓存
+      - name: 安装 Node 24
+        uses: actions/setup-node@v6
         with:
-          node-version: 22
-          cache: pnpm
+          node-version: '24'
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: 校验 npm 支持 Trusted Publishing（需 ≥ 11.5.1）
+        run: |
+          npm_ver="$(npm -v)"
+          echo "当前 npm 版本: $npm_ver"
+          node -e '
+            const [major, minor] = process.argv[1].split(".").map(Number);
+            if (major < 11 || (major === 11 && minor < 5)) {
+              console.error("npm " + process.argv[1] + " 过旧，Trusted Publishing 需要 npm ≥ 11.5.1");
+              process.exit(1);
+            }
+            console.log("npm 版本校验通过");
+          ' "$npm_ver"
 
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
@@ -50,13 +66,26 @@ jobs:
             console.log("tag 校验通过: " + tag);
           '
 
+      # Trusted Publishing 要求 package.json 的 repository.url 与 GitHub 仓库完全一致
+      - name: 校验 repository.url 与当前仓库一致
+        run: |
+          node -e '
+            const url = require("./package.json").repository.url;
+            const expected = "git+https://github.com/" + process.env.GITHUB_REPOSITORY + ".git";
+            if (url !== expected) {
+              console.error("repository.url (" + url + ") 与 " + expected + " 不一致");
+              process.exit(1);
+            }
+            console.log("repository.url 校验通过: " + url);
+          '
+
       - name: 打包（产物供 GitHub Release 上传）
         run: pnpm pack
 
-      - name: 发布到 npm
-        run: pnpm publish --access public --provenance --no-git-checks
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Trusted Publishing：npm CLI 自动检测 OIDC 环境并认证，无需 NODE_AUTH_TOKEN；
+      # 公开包的 provenance 由 npm 自动生成
+      - name: 发布到 npm（Trusted Publishing / OIDC，无需 token）
+        run: npm publish --access public
 
       - name: 创建 GitHub Release（自动 release notes + 附 tgz）
         uses: softprops/action-gh-release@v2
