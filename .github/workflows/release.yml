@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  release:
+    name: 验证并发布（npm + GitHub Release）
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 pnpm（版本读自 package.json 的 packageManager 字段）
+        uses: pnpm/action-setup@v4
+
+      - name: 安装 Node 22（含 pnpm store 缓存与 npm registry 配置）
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm exec tsc --noEmit
+
+      - name: 构建（含 check-build 产物校验）
+        run: pnpm build
+
+      - name: 测试
+        run: pnpm test
+
+      - name: 校验 tag 与 package.json 版本一致
+        run: |
+          node -e '
+            const version = require("./package.json").version;
+            const tag = process.env.GITHUB_REF_NAME;
+            if (tag !== "v" + version) {
+              console.error("tag " + tag + " 与 package.json 版本 v" + version + " 不一致");
+              process.exit(1);
+            }
+            console.log("tag 校验通过: " + tag);
+          '
+
+      - name: 打包（产物供 GitHub Release 上传）
+        run: pnpm pack
+
+      - name: 发布到 npm
+        run: pnpm publish --access public --provenance --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: 创建 GitHub Release（自动 release notes + 附 tgz）
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dsh-plugin-mini-dashboard-*.tgz
