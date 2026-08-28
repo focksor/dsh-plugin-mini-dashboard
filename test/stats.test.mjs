@@ -184,8 +184,20 @@ test('formatTokens 与 formatRate', () => {
   assert.equal(formatTokens(517), '517')
   assert.equal(formatTokens(12_234), '12.2K')
   assert.equal(formatTokens(1_234_567), '1.2M')
+  // 无单位入参：旧行为回退（spec §2）
   assert.equal(formatRate(0), '0/s')
   assert.equal(formatRate(12.34), '12.3/s')
+  // 空串 / 纯空白 / 非字符串 → 同样回退 num/s
+  assert.equal(formatRate(0, ''), '0/s')
+  assert.equal(formatRate(12.34, '  '), '12.3/s')
+  assert.equal(formatRate(12.34, undefined), '12.3/s')
+  assert.equal(formatRate(12.34, null), '12.3/s')
+  // 有单位：num+unit/s
+  assert.equal(formatRate(0, 't'), '0t/s')
+  assert.equal(formatRate(12.34, 't'), '12.3t/s')
+  assert.equal(formatRate(123.4, 't'), '123t/s')
+  // 单位带首尾空白：trim 后拼接
+  assert.equal(formatRate(12.34, ' tok '), '12.3tok/s')
 })
 
 // ===== 思考中的实时流估算（修复：请求内 usage 不到达导致速度恒 0）=====
