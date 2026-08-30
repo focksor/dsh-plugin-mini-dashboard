@@ -19,6 +19,11 @@ English | [中文](README.zh.md)
 | In/s · Out/s | Current token throughput (tokens/s), decaying naturally to zero when idle. Scope is configurable: all sessions, or just the one you are working in. While a reply is still streaming and the provider has not reported usage yet, output speed is estimated live from the streamed text (≈ 4 characters per token); the larger of the two figures is shown. |
 | In · Out | Tokens sent and generated today. |
 | Cache read · Cache write | Today's cached-token usage, shown as two independently toggleable metrics. |
+| Branch | Current git branch of the current session's working directory (detached HEAD shows `HEAD`; upstream tracking/ahead info is stripped). |
+| Changes | Working-tree changes vs HEAD: changed file count from `git status` (untracked files included, renames count once) plus `+added -removed` line sums from `git diff HEAD --numstat` — staged and unstaged combined; untracked files are not line-counted and binary files count 0. A clean tree shows `0`. |
+| Git status | Branch and Changes combined in one cell, e.g. `main · 3 · +42 -7`; just the branch name when the tree is clean, a dash when git is unavailable. |
+
+**Git metrics** — the three git rows follow the **current session's** working directory and stream over an SSE endpoint the plugin mounts at `/mini-dashboard/events` (same `webServer.register` mechanism as the in-box client-hmr channel). The endpoint accepts session ids only — never paths — and unknown ids answer 404; it sends no CORS headers and relies on DSH web's default posture of a loopback-bound, auth-free web surface. When git or the endpoint is unavailable the cells show `—`, polling follows the panel's refresh interval (clamped to 1–30s by the endpoint), and hidden or disabled cells keep the connection closed. An empty repository still names its branch, with the line counts reading 0 (nothing to diff against HEAD yet). All three are shown by default and can be toggled individually in Visible metrics; trendlines remain speed-metric-only.
 
 **Speed trendlines** — both speed metrics can show a small sparkline next to the value: a filled curve along the card's right edge in Cards layout, a thin curve under the row in List layout, none in Compact. Pick Off / 1m / 3m / 5m per metric (default: 5 minutes for both). History is kept in memory for about 6 minutes and starts fresh after a page refresh; its detail follows the refresh interval.
 
@@ -62,6 +67,7 @@ Settings persist to `~/.dsh/settings.yaml` (namespace `mini-dashboard`) and surv
 | Fg / Bg transparency | 0% / 15% | Fade the metric text / the backdrop |
 | Visible metrics | all shown | Per-metric show/hide; drag to reorder |
 | Trendline | 5m (both speeds) | Off / 1m / 3m / 5m, set per speed metric |
+| Git metrics | shown | Branch / Changes / combined Git status, each individually toggleable in Visible metrics |
 
 ## How the numbers are counted
 

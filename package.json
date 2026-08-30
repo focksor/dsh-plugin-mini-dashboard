@@ -19,6 +19,8 @@
     "float-window",
     "draggable-panel",
     "sparkline",
+    "git-branch",
+    "git-status",
     "仪表盘",
     "迷你仪表盘",
     "面板",
@@ -32,9 +34,11 @@
     "悬浮窗",
     "可拖动",
     "侧边栏",
-    "趋势线"
+    "趋势线",
+    "git分支",
+    "工作区变更"
   ],
-  "version": "0.2.1",
+  "version": "0.3.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/focksor/dsh-plugin-mini-dashboard.git"

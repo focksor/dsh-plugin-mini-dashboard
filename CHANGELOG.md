@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-08-30
+
+### 新增
+
+- 三个 git 指标：「分支」（当前会话工作目录所在分支，detached HEAD 显示 `HEAD`）、「变更」（相对 HEAD 的变更文件数与 +/− 行数，含未跟踪文件；未跟踪文件计入文件数但不计行数）、「git 状态」（前两者组合显示，如 `main · 3 · +42 -7`，干净时只显示分支名，不可用时显示 —）。
+- 宿主半区经 `webServer.register` 挂载 `/mini-dashboard/events` SSE 端点推送 git 状态：只接受会话 id（cwd 一律由宿主解析，未知 id 返回 404）、按 cwd 复用轮询器（引用计数，最后一个订阅者离开即销毁）、结果变化才推帧；git / 端点不可用时显示 —。
+- 新指标默认可见，可在 ⚙ 显示项中单独关闭或拖拽排序；指标隐藏或面板停用时零请求，趋势线仍为速度指标专属。
+
 ## [0.2.1] - 2026-08-30
 
 ### 修复
@@ -64,7 +72,8 @@
 - 高度拉伸后指标内容组在容器内垂直居中。
 - 齿轮弹层锚定不裁剪，齿轮点击不再劫持拖动，拉伸手柄置顶。
 
-[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.0...v0.1.1
