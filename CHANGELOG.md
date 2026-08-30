@@ -7,6 +7,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-08-30
+
 ### 修复
 
 - 今日 token 总量未完整覆盖当日全部会话：投影缓存只保存插件注册后写下的行，插件安装 / 宿主重启前转冷的会话在 session.list 的零 I/O 供数路径上没有 dailyUsage，今日口径对它们静默计 0（实测某环境真值 15.3M 输入只显示 1.97M，覆盖率约 13%）。修复分两半：
@@ -62,7 +64,8 @@
 - 高度拉伸后指标内容组在容器内垂直居中。
 - 齿轮弹层锚定不裁剪，齿轮点击不再劫持拖动，拉伸手柄置顶。
 
-[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/focksor/dsh-plugin-mini-dashboard/releases/tag/v0.1.0
