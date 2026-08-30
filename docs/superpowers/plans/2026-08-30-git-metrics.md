@@ -795,7 +795,8 @@ test('mountGitEvents：同 cwd 两个连接共享轮询器，结果变化才推�
   handler({ url: '/x?session=s1&interval=20', method: 'GET', on: () => {} }, resB)
   await flush()
   poll = 3 // 之后每拍读到变化值
-  await new Promise((resolve) => setTimeout(resolve, 80))
+  // interval=20 会被 clampInterval 夹到 1s 下限（Task 4 已测契约），等一个完整轮询拍
+  await new Promise((resolve) => setTimeout(resolve, 1200))
   const countOf = (res) => res.chunks.filter((c) => c.startsWith('data: ')).length
   // 初始帧各 1 + 变化后至少各 1；无变化拍绝不推帧
   assert.ok(countOf(resA) >= 2 && countOf(resB) >= 2)
@@ -811,7 +812,12 @@ test('mountGitEvents：同 cwd 两个连接共享轮询器，结果变化才推�
 test('apply 经 ctx.inject 声明 webServer/sessions/sessionPersistence 依赖', async () => {
   const mod = await import('../lib/index.js')
   const calls = []
-  const ctx = { inject: (deps, callback) => { calls.push(deps); callback({}) } }
+  // 与本文件既有用例同款忠实假 ctx：installSettingsSection 需要 settings/effect。
+  const callbackCtx = {
+    settings: { register: () => ({ get: () => undefined, watch: () => () => {} }) },
+    effect: () => () => {},
+  }
+  const ctx = { inject: (deps, callback) => { calls.push(deps); callback(callbackCtx) } }
   mod.apply(ctx)
   assert.ok(
     calls.some((deps) => deps.includes('webServer') && deps.includes('sessions') && deps.includes('sessionPersistence')),
@@ -863,8 +869,12 @@ interface Poller {
 /** 按 cwd 复用的轮询器注册表：引用计数归零即销毁（多窗口共享一次 git 执行）。 */
 class GitPollers {
   private readonly map = new Map<string, Poller>()
+  // 注：不用 TS 参数属性（--experimental-strip-types 不支持），显式字段声明。
+  private readonly run: GitRunner
 
-  constructor(private readonly run: GitRunner) {}
+  constructor(run: GitRunner) {
+    this.run = run
+  }
 
   subscribe(cwd: string, intervalMs: number, fn: (view: GitStatusView) => void): () => void {
     let poller = this.map.get(cwd)
