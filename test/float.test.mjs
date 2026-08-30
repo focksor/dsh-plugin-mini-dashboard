@@ -16,6 +16,7 @@ const { createRoot } = await import('react-dom/client')
 const { act } = React
 const { OverlayRoot } = await import('../.testout/overlay-root.mjs')
 const { CONFIG_DEFAULTS, METRIC_BASE_ORDER } = await import('../src/config.ts')
+const { GitStatusStore } = await import('../src/client/gitStatus.ts')
 
 const NOW = Date.now()
 
@@ -48,6 +49,10 @@ function makeServices(overrides = {}) {
   let lang = 'zh'
   let localeRevision = 0
   const localeListeners = new Set()
+  // git 指标流夹具（Task 7）：真实 GitStatusStore + 惰性 EventSource 工厂（永不发帧）。
+  // 快照停在 IDLE_GIT（repo=false）→ 视图 gitBranch/gitChanges 恒 null，三格显示 —，
+  // 不影响既有断言；setTarget 由 OverlayRoot 的 effect 正常驱动。
+  const git = new GitStatusStore(() => ({ close() {} }))
   return {
     sets,
     intervals,
@@ -118,6 +123,7 @@ function makeServices(overrides = {}) {
         for (const l of writeErrorListeners) l()
       },
       configWritable: true,
+      git,
       // zh 态保持历史 `#key` 格式（既有 DOM 助手按 # 前缀匹配）；en 态换 `en:` 前缀以便断言切换
       t: (k) => (lang === 'zh' ? `#${k}` : `en:${k}`),
       subscribeLocale: (cb) => { localeListeners.add(cb); return () => localeListeners.delete(cb) },
@@ -230,13 +236,13 @@ test('下缘手柄调高：写回 floatHeight', async () => {
 })
 
 test('高度比例填充：floatHeight 有值时指标网格铺满；auto(-1) 与纯内容高度；拖高中实时生效', async () => {
-  // 有确定高度：GridLayout 根带比例行模板（8 指标 / 2 列 → 4 行）
+  // 有确定高度：GridLayout 根带比例行模板（11 指标 / 2 列 → 6 行；git 三指标默认可见）
   const m = makeServices({ floatHeight: 240 })
   const p = await renderOverlay(m.services)
   try {
     const gridRoot = () => document.body.querySelector('.dsh-mdb-content > div')?.firstElementChild
     assert.equal(gridRoot().style.height, '100%')
-    assert.equal(gridRoot().style.gridTemplateRows, 'repeat(4, minmax(min-content, 1fr))')
+    assert.equal(gridRoot().style.gridTemplateRows, 'repeat(6, minmax(min-content, 1fr))')
   } finally { await p.unmount() }
 
   // auto 高度（默认 -1）：无任何填充键，行为与旧版逐字节一致
@@ -254,7 +260,7 @@ test('高度比例填充：floatHeight 有值时指标网格铺满；auto(-1) �
     await act(async () => window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 100, clientY: 380 })))
     assert.notEqual(gridRoot().style.gridTemplateRows, '', '拖高中已按确定高度填充')
     await act(async () => window.dispatchEvent(new window.MouseEvent('mouseup', {})))
-    assert.equal(gridRoot().style.gridTemplateRows, 'repeat(4, minmax(min-content, 1fr))')
+    assert.equal(gridRoot().style.gridTemplateRows, 'repeat(6, minmax(min-content, 1fr))')
   } finally { await p2.unmount() }
 })
 

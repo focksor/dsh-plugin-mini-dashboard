@@ -22,6 +22,9 @@ export const zh = {
   todayOut: '输出',
   cacheRead: '缓存读',
   cacheWrite: '缓存写',
+  gitBranch: '分支',
+  gitChanges: '变更',
+  gitStatus: 'git 状态',
   // ⚙ 配置表单（GearPopover 弹层与设置页共享）
   gridColumns: '每行显示数',
   snapToEdge: '吸附屏幕边缘',
@@ -70,6 +73,9 @@ export const en = {
   todayOut: 'Out',
   cacheRead: 'Cache read',
   cacheWrite: 'Cache write',
+  gitBranch: 'Branch',
+  gitChanges: 'Changes',
+  gitStatus: 'Git status',
   // ⚙ Config form (shared by the ⚙ popover and the settings page)
   gridColumns: 'Columns per row',
   snapToEdge: 'Snap to screen edge',

@@ -42,6 +42,10 @@ export interface DashView {
   todayCacheWrite: number
   speedIn: number
   speedOut: number
+  /** 当前会话 git 分支（宿主 SSE 推送；null/缺省 = 不可用，显示 —）。 */
+  gitBranch?: string | null
+  /** 当前会话工作区变更（null/缺省 = 不可用）。 */
+  gitChanges?: { files: number; additions: number; deletions: number } | null
 }
 
 interface Sample {

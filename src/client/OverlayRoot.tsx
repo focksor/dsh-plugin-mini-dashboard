@@ -20,6 +20,7 @@ import {
 import { TrendBuffer, viewSample } from '../core/trend.ts'
 import { clampFloatSize, clampPosToViewport } from '../core/position.ts'
 import type { ClientServices } from './services.ts'
+import { IDLE_GIT } from './gitStatus.ts'
 import { CompactLayout, DetailLayout, GridLayout } from './layouts.tsx'
 import { GearPopover } from './GearPopover.tsx'
 
@@ -78,6 +79,19 @@ export function useDashboardView(services: ClientServices): {
   const allRows = Object.values(list.byId)
   const archivedIds = new Set(services.workspaces?.list.getSnapshot().archivedSessionIds ?? [])
   const descendantRunning = subagentDescendantActivity(allRows)
+  // git 指标流：uSES 订阅推送快照（不依赖刷新节拍）；目标（当前会话/启用态/
+  // 间隔）变化经 setTarget 重建 EventSource。三项 git 指标全隐藏时不建流。
+  // 位置注：必须在 `list` 声明之后 —— effect deps 求值 `list.current`，
+  // brief 原文插在 cfgSafe uSES 之后会触发 TDZ（jsdom 冒烟已裁决）。
+  const gitVisible = cfgSafe.gitBranchVisible || cfgSafe.gitChangesVisible || cfgSafe.gitStatusVisible
+  useSyncExternalStore(
+    useCallback((cb: () => void) => services.git.subscribe(cb), [services]),
+    () => services.git.getSnapshot(),
+    () => IDLE_GIT,
+  )
+  useEffect(() => {
+    services.git.setTarget(list.current, cfgSafe.enabled && gitVisible, cfgSafe.refreshMs)
+  }, [services, list.current, cfgSafe.enabled, gitVisible, cfgSafe.refreshMs])
   const [, setTick] = useState(0)
   const speedRef = useRef<SpeedWindow | null>(null)
   /** 流式估算窗口：provider usage 在请求结束才到达，思考/生成期间用客户端可见的
@@ -223,13 +237,20 @@ export function useDashboardView(services: ClientServices): {
   const todayUsage = hasDailyUsage(allRows)
     ? sumTodayUsage(allRows, nowMs, cfgSafe.usageIncludeSubagents)
     : undefined
-  const view = buildView(
-    visibleRows(allRows, archivedIds),
-    { inPerSec: rates.inPerSec, outPerSec: Math.max(rates.outPerSec, estOutPerSec) },
-    nowMs,
-    descendantRunning,
-    todayUsage,
-  )
+  const gitSnap = services.git.getSnapshot()
+  const view: DashView = {
+    ...buildView(
+      visibleRows(allRows, archivedIds),
+      { inPerSec: rates.inPerSec, outPerSec: Math.max(rates.outPerSec, estOutPerSec) },
+      nowMs,
+      descendantRunning,
+      todayUsage,
+    ),
+    gitBranch: gitSnap.repo ? gitSnap.branch : null,
+    gitChanges: gitSnap.repo
+      ? { files: gitSnap.files, additions: gitSnap.additions, deletions: gitSnap.deletions }
+      : null,
+  }
   latestViewRef.current = view
   return { view, cfgSafe, trends: bufRef.current! }
 }

@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import type { MiniDashboardConfig, MetricId } from '../config.ts'
 import { TREND_RANGE_MS, trendMap } from '../config.ts'
-import { formatRate, formatTokens } from '../core/format.ts'
+import { formatGitChanges, formatGitSummary, formatRate, formatTokens } from '../core/format.ts'
 import type { DashView } from '../core/stats.ts'
 import { sparkPaths, type TrendBuffer } from '../core/trend.ts'
 
@@ -48,6 +48,9 @@ function cellValues(view: DashView, key: MetricId, unit: string): Array<{ labelK
     case 'todayOut': return [{ labelKey: 'todayOut', value: formatTokens(view.todayOut) }]
     case 'cacheRead': return [{ labelKey: 'cacheRead', value: formatTokens(view.todayCacheRead) }]
     case 'cacheWrite': return [{ labelKey: 'cacheWrite', value: formatTokens(view.todayCacheWrite) }]
+    case 'gitBranch': return [{ labelKey: 'gitBranch', value: view.gitBranch ?? '—' }]
+    case 'gitChanges': return [{ labelKey: 'gitChanges', value: formatGitChanges(view.gitChanges) }]
+    case 'gitStatus': return [{ labelKey: 'gitStatus', value: formatGitSummary(view.gitBranch, view.gitChanges) }]
     default: return []
   }
 }
@@ -61,6 +64,9 @@ const VIS_FLAG: Record<MetricId, keyof MiniDashboardConfig> = {
   todayOut: 'todayOutVisible',
   cacheRead: 'todayCacheReadVisible',
   cacheWrite: 'todayCacheWriteVisible',
+  gitBranch: 'gitBranchVisible',
+  gitChanges: 'gitChangesVisible',
+  gitStatus: 'gitStatusVisible',
 }
 
 /** 按配置顺序与显隐开关产出指标格。 */

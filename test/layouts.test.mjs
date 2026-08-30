@@ -11,7 +11,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const React = (await import('react')).default
 const { createRoot } = await import('react-dom/client')
 const { act } = React
-const { GridLayout, DetailLayout, CompactLayout } = await import('../.testout/layouts.mjs')
+const { GridLayout, DetailLayout, CompactLayout, metricCells } = await import('../.testout/layouts.mjs')
 const { TrendBuffer } = await import('../src/core/trend.ts')
 import { CONFIG_DEFAULTS } from '../src/config.ts'
 
@@ -164,15 +164,15 @@ test('Grid fillV：根高度 100% 且行模板按 ceil(格数/列数) 1fr 均分
   try {
     const root = p.container.firstElementChild
     assert.equal(root.style.height, '100%')
-    assert.equal(root.style.gridTemplateRows, 'repeat(4, minmax(min-content, 1fr))', '默认 8 格 / 2 列 → 4 行均分')
+    assert.equal(root.style.gridTemplateRows, 'repeat(6, minmax(min-content, 1fr))', '默认 11 格 / 2 列 → 6 行均分（git 三指标默认可见）')
     for (const c of root.children) assert.equal(c.style.justifyContent, 'center', '拉伸后卡内内容组垂直居中，不留白在底')
   } finally { await p.unmount() }
 
-  // 非整除：只显示 5 个指标 → ceil(5/2)=3 行
-  const partialCfg = { ...CONFIG_DEFAULTS, todayInVisible: false, todayOutVisible: false, cacheReadVisible: false }
+  // 非整除：隐藏输入/输出两项 → 9 格（11 默认 − 2）/ 2 列 → ceil(9/2)=5 行
+  const partialCfg = { ...CONFIG_DEFAULTS, todayInVisible: false, todayOutVisible: false }
   const q = await renderComp(React.createElement(GridLayout, { view: FILL_VIEW, cfg: partialCfg, t, fillV: true }))
   try {
-    assert.equal(q.container.firstElementChild.style.gridTemplateRows, 'repeat(3, minmax(min-content, 1fr))')
+    assert.equal(q.container.firstElementChild.style.gridTemplateRows, 'repeat(5, minmax(min-content, 1fr))')
   } finally { await q.unmount() }
 
   // 缺省（floatHeight=-1 的 auto 内容模式）：不得出现任何填充键
@@ -225,4 +225,42 @@ test('Compact fillV：单行垂直居中；缺省零影响', async () => {
     assert.equal(root.style.alignItems, '')
     assert.equal(root.style.height, '')
   } finally { await auto.unmount() }
+})
+
+// ===== git 三指标格（Task 7：DashView 追加 gitBranch/gitChanges + cellValues/VIS_FLAG 三 case）=====
+
+const noopT = (key) => key
+
+const EMPTY_VIEW = {
+  activeCount: 0, todayCount: 0, todayIn: 0, todayOut: 0,
+  todayCacheRead: 0, todayCacheWrite: 0, speedIn: 0, speedOut: 0,
+}
+
+test('git 三指标格：分支/变更/组合按格式渲染', () => {
+  const view = {
+    ...EMPTY_VIEW,
+    gitBranch: 'main',
+    gitChanges: { files: 3, additions: 42, deletions: 7 },
+  }
+  const cells = metricCells(view, { ...CONFIG_DEFAULTS, metricOrder: ['gitBranch', 'gitChanges', 'gitStatus'] }, noopT)
+  assert.deepEqual(
+    cells.map((c) => [c.key, c.value]),
+    [
+      ['gitBranch', 'main'],
+      ['gitChanges', '3 · +42 -7'],
+      ['gitStatus', 'main · 3 · +42 -7'],
+    ],
+  )
+})
+
+test('git 三指标格：null 不可用显示占位符；隐藏开关生效', () => {
+  const view = { ...EMPTY_VIEW, gitBranch: null, gitChanges: null }
+  const cells = metricCells(view, { ...CONFIG_DEFAULTS, metricOrder: ['gitBranch', 'gitChanges', 'gitStatus'], gitChangesVisible: false }, noopT)
+  assert.deepEqual(
+    cells.map((c) => [c.key, c.value]),
+    [
+      ['gitBranch', '—'],
+      ['gitStatus', '—'],
+    ],
+  )
 })

@@ -1,5 +1,6 @@
 import type { MiniDashboardConfig } from '../config.ts'
 import type { RowLike, StreamPartialFace } from '../core/stats.ts'
+import type { GitStatusStore } from './gitStatus.ts'
 
 /** 会话列表快照的最小读取面（真实来源：ctx.get('sessions').list）。 */
 export interface SessionListStateFace {
@@ -64,6 +65,8 @@ export interface ClientServices {
   setConfig(field: string, value: unknown): void
   /** settings 命名空间是否可写（决定浮层控件可用性）。 */
   configWritable: boolean
+  /** git 指标流存储：当前会话 SSE 快照（uSES 契约：引用稳定）。 */
+  readonly git: GitStatusStore
   t(key: string): string
   /** 订阅宿主 locale 快照变化（语言切换/词表注册时触发）；无宿主 locale 服务时为 noop。 */
   subscribeLocale(cb: () => void): () => void

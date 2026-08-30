@@ -189,6 +189,9 @@ const VIS_FLAG: Record<MetricId, keyof MiniDashboardConfig> = {
   todayOut: 'todayOutVisible',
   cacheRead: 'todayCacheReadVisible',
   cacheWrite: 'todayCacheWriteVisible',
+  gitBranch: 'gitBranchVisible',
+  gitChanges: 'gitChangesVisible',
+  gitStatus: 'gitStatusVisible',
 }
 
 /**

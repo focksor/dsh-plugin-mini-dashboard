@@ -3,6 +3,7 @@ import { CONFIG_DEFAULTS, NS, normalizeConfig } from '../config.ts'
 import type { MiniDashboardConfig } from '../config.ts'
 import type { ClientServices, ConfigScopeFace } from './services.ts'
 import type { StreamPartialFace } from '../core/stats.ts'
+import { GitStatusStore } from './gitStatus.ts'
 import { DICT } from './locales.ts'
 import { OverlayRoot } from './OverlayRoot.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
@@ -35,6 +36,10 @@ type LocaleFace = {
 
 function resolveServices(ctx: CtxLike): ClientServices {
   const sessions = ctx.get('sessions') as ClientServices['sessions'] | undefined
+
+  // git 指标流：不依赖任何 ctx 服务（URL 自建、帧校验 fail-soft），
+  // 缺宿主端点时快照停在 unavailable，三格显示 —。
+  const git = new GitStatusStore()
 
   // 归档集合读取面：ctx.get('workspaces').list（WorkspaceRuntime 投影）。
   // 只读不订阅：与 sessions.list 同一节拍契约（渲染期直读最新快照）。
@@ -191,6 +196,7 @@ function resolveServices(ctx: CtxLike): ClientServices {
 
   return {
     sessions,
+    git,
     workspaces,
     writeErrorBox,
     subscribeWriteErrors: (cb) => {
