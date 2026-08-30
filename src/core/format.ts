@@ -13,3 +13,23 @@ export function formatRate(perSec: number, unit?: string): string {
   if (perSec >= 100) return `${Math.round(perSec)}${suffix}`
   return `${perSec.toFixed(1)}${suffix}`
 }
+
+/** git 指标「变更」值：干净 → '0'；有变更 → 'N · +A -D'；不可用 → '—'。 */
+export function formatGitChanges(
+  c: { files: number; additions: number; deletions: number } | null | undefined,
+): string {
+  if (c === null || c === undefined) return '—'
+  if (c.files === 0) return '0'
+  return `${c.files} · +${c.additions} -${c.deletions}`
+}
+
+/** git 指标「git 状态」组合值：分支缺失 → '—'；干净/变更不可用 → 分支名；有变更 → 'branch · N · +A -D'。 */
+export function formatGitSummary(
+  branch: string | null | undefined,
+  c: { files: number; additions: number; deletions: number } | null | undefined,
+): string {
+  if (branch === null || branch === undefined || branch === '') return '—'
+  if (c === null || c === undefined) return branch
+  const changes = formatGitChanges(c)
+  return changes === '0' ? branch : `${branch} · ${changes}`
+}

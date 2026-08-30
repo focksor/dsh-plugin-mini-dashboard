@@ -6,6 +6,7 @@ import {
   sameGitStatus,
   emptyGitStatus,
 } from '../src/core/git.ts'
+import { formatGitChanges, formatGitSummary } from '../src/core/format.ts'
 
 test('status 头行解析：纯分支名', () => {
   const out = '## main\n?? new.txt\n M a.txt\n'
@@ -55,4 +56,21 @@ test('sameGitStatus：逐字段比较', () => {
 
 test('emptyGitStatus：全零不可用视图', () => {
   assert.deepEqual(emptyGitStatus(), { repo: false, branch: null, files: 0, additions: 0, deletions: 0 })
+})
+
+test('formatGitChanges：null/undefined 显示占位符', () => {
+  assert.equal(formatGitChanges(null), '—')
+  assert.equal(formatGitChanges(undefined), '—')
+})
+
+test('formatGitChanges：干净显示 0，有变更显示 N · +A -D', () => {
+  assert.equal(formatGitChanges({ files: 0, additions: 0, deletions: 0 }), '0')
+  assert.equal(formatGitChanges({ files: 3, additions: 42, deletions: 7 }), '3 · +42 -7')
+})
+
+test('formatGitSummary：无分支显示占位符；干净只显示分支', () => {
+  assert.equal(formatGitSummary(null, { files: 0, additions: 0, deletions: 0 }), '—')
+  assert.equal(formatGitSummary('main', { files: 0, additions: 0, deletions: 0 }), 'main')
+  assert.equal(formatGitSummary('main', { files: 3, additions: 42, deletions: 7 }), 'main · 3 · +42 -7')
+  assert.equal(formatGitSummary('HEAD', null), 'HEAD')
 })
