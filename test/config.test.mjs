@@ -86,3 +86,24 @@ test('trendMap 输出指标→范围映射且容忍缺失字段', () => {
   assert.equal(map.has('active'), false)
   assert.equal(trendMap({ ...CONFIG_DEFAULTS, metricTrends: undefined }).size, 0)
 })
+
+test('git 三指标：空对象解析出默认可见', () => {
+  const resolved = Config({})
+  assert.equal(resolved.gitBranchVisible, true)
+  assert.equal(resolved.gitChangesVisible, true)
+  assert.equal(resolved.gitStatusVisible, true)
+})
+
+test('git 三指标：归一化时追加到 metricOrder 尾部（老配置升级）', () => {
+  const legacy = { ...CONFIG_DEFAULTS, metricOrder: ['active', 'speedIn'] }
+  const normalized = normalizeConfig(legacy)
+  assert.deepEqual(normalized.metricOrder, [
+    'active', 'speedIn',
+    'todaySessions', 'speedOut', 'todayIn', 'todayOut', 'cacheRead', 'cacheWrite',
+    'gitBranch', 'gitChanges', 'gitStatus',
+  ])
+})
+
+test('git 三指标：默认排列位于尾部', () => {
+  assert.deepEqual(CONFIG_DEFAULTS.metricOrder.slice(-3), ['gitBranch', 'gitChanges', 'gitStatus'])
+})

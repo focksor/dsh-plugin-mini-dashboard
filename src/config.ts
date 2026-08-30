@@ -13,6 +13,9 @@ export type MetricId =
   | 'todayOut'
   | 'cacheRead'
   | 'cacheWrite'
+  | 'gitBranch'
+  | 'gitChanges'
+  | 'gitStatus'
 
 export const METRIC_BASE_ORDER: MetricId[] = [
   'active',
@@ -23,6 +26,9 @@ export const METRIC_BASE_ORDER: MetricId[] = [
   'todayOut',
   'cacheRead',
   'cacheWrite',
+  'gitBranch',
+  'gitChanges',
+  'gitStatus',
 ]
 
 const METRIC_UNION = z.union([
@@ -34,6 +40,9 @@ const METRIC_UNION = z.union([
   'todayOut',
   'cacheRead',
   'cacheWrite',
+  'gitBranch',
+  'gitChanges',
+  'gitStatus',
 ])
 
 /** 趋势线时间范围档位（2026-08-27 收缩：仅速度类可用）。 */
@@ -68,6 +77,12 @@ export interface MiniDashboardConfig {
   todayOutVisible: boolean
   todayCacheReadVisible: boolean
   todayCacheWriteVisible: boolean
+  /** 当前会话 git 分支可见性 */
+  gitBranchVisible: boolean
+  /** 当前会话工作区变更可见性 */
+  gitChangesVisible: boolean
+  /** 分支+变更组合条目可见性 */
+  gitStatusVisible: boolean
   /** 网格布局每行列数 */
   gridColumns: 1 | 2 | 3 | 4
   /** 拖拽释放后吸附到屏幕边缘 */
@@ -108,6 +123,9 @@ export const CONFIG_DEFAULTS: MiniDashboardConfig = {
   todayOutVisible: true,
   todayCacheReadVisible: true,
   todayCacheWriteVisible: true,
+  gitBranchVisible: true,
+  gitChangesVisible: true,
+  gitStatusVisible: true,
   gridColumns: 2,
   snapToEdge: true,
   snapThreshold: 24,
@@ -189,6 +207,9 @@ export const Config = z.object({
   todayOutVisible: z.boolean().default(true),
   todayCacheReadVisible: z.boolean().default(true),
   todayCacheWriteVisible: z.boolean().default(true),
+  gitBranchVisible: z.boolean().default(true),
+  gitChangesVisible: z.boolean().default(true),
+  gitStatusVisible: z.boolean().default(true),
   gridColumns: z.union([1, 2, 3, 4]).default(2),
   snapToEdge: z.boolean().default(true),
   snapThreshold: z.number().default(24),
