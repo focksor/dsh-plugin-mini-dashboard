@@ -91,6 +91,10 @@ export function useDashboardView(services: ClientServices): {
   )
   useEffect(() => {
     services.git.setTarget(list.current, cfgSafe.enabled && gitVisible, cfgSafe.refreshMs)
+    return () => {
+      // 卸载兜底：依赖变更路径上 setTarget 本就会重建流，这里多一次幂等关闭无害
+      services.git.setTarget(undefined, false, cfgSafe.refreshMs)
+    }
   }, [services, list.current, cfgSafe.enabled, gitVisible, cfgSafe.refreshMs])
   const [, setTick] = useState(0)
   const speedRef = useRef<SpeedWindow | null>(null)
@@ -246,8 +250,9 @@ export function useDashboardView(services: ClientServices): {
       descendantRunning,
       todayUsage,
     ),
-    gitBranch: gitSnap.repo ? gitSnap.branch : null,
-    gitChanges: gitSnap.repo
+    // 仅有 live 快照才渲染；断连即回 —（宿主重连后首拍回放，闪烁一个重连周期）。
+    gitBranch: gitSnap.status === 'live' && gitSnap.repo ? gitSnap.branch : null,
+    gitChanges: gitSnap.status === 'live' && gitSnap.repo
       ? { files: gitSnap.files, additions: gitSnap.additions, deletions: gitSnap.deletions }
       : null,
   }

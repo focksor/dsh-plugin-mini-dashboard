@@ -252,12 +252,16 @@ export interface GitEventsDeps {
 
 /**
  * 挂载 SSE 端点并接管全部生命周期：路由注册、按 cwd 轮询器、心跳与断开清理。
- * 返回整体处置器（路由注销 + 轮询器全停）；调用方应经 ctx.effect 归属插件 fiber。
+ * 返回整体处置器（路由注销 + 活连接逐个 end + 轮询器全停，幂等可重入）；
+ * 调用方应经 ctx.effect 归属插件 fiber。
  */
 export function mountGitEvents(deps: GitEventsDeps): () => void {
   const run = deps.runner ?? execGit
   const resolveCwd = createCwdResolver(deps.sessions, deps.persistence, deps.now ?? Date.now)
   const pollers = new GitPollers(run)
+  // 活连接登记：处置器逐连接 end() 收尾，心跳/退订仍归既有 close 清理路径（closed 幂等）。
+  const live = new Set<ResLike>()
+  let disposed = false
 
   const handle = (reqLike: ReqLike, resLike: ResLike): void => {
     try {
@@ -276,6 +280,15 @@ export function mountGitEvents(deps: GitEventsDeps): () => void {
       const intervalMs = clampInterval(url.searchParams.get('interval'))
       void resolveCwd(sessionId)
         .then((cwd) => {
+          // 处置后才解析完成的滞后请求：不再建立 SSE，直接收尾（防卸载后残留心跳/订阅）。
+          if (disposed) {
+            try {
+              resLike.end()
+            } catch {
+              // 响应已不可写：忽略
+            }
+            return
+          }
           if (cwd === null) {
             resLike.writeHead(404, { 'content-type': 'application/json' })
             resLike.end('{"error":"session-not-found"}')
@@ -286,6 +299,7 @@ export function mountGitEvents(deps: GitEventsDeps): () => void {
             'cache-control': 'no-cache',
             connection: 'keep-alive',
           })
+          live.add(resLike)
           resLike.write(': connected\n\n')
           let closed = false
           const heartbeat = setInterval(() => {
@@ -306,6 +320,7 @@ export function mountGitEvents(deps: GitEventsDeps): () => void {
           const cleanup = (): void => {
             if (closed) return
             closed = true
+            live.delete(resLike)
             clearInterval(heartbeat)
             unsubscribe()
           }
@@ -331,7 +346,18 @@ export function mountGitEvents(deps: GitEventsDeps): () => void {
 
   const disposeRoute = deps.webServer.register({ kind: 'exact', path: GIT_EVENTS_PATH, handler: (req, res) => handle(req as ReqLike, res as ResLike) })
   return () => {
+    if (disposed) return
+    disposed = true
     disposeRoute()
+    // 插件卸载即逐连接 end()——socket 关闭触发既有 close 清理（心跳/退订）。
+    for (const res of Array.from(live)) {
+      try {
+        res.end()
+      } catch {
+        // 单连接收尾失败不阻断其余；close 侧仍有兜底
+      }
+    }
+    live.clear()
     pollers.disposeAll()
   }
 }

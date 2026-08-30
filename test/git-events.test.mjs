@@ -182,3 +182,26 @@ test('mountGitEvents：同 cwd 两个连接共享轮询器，结果变化才推�
   resB.close()
   dispose()
 })
+
+test('mountGitEvents：处置器关闭活连接——dispose 后 res.end、close/dispose 均幂等', async () => {
+  const web = fakeWebServer()
+  const sessions = { get: (id) => (id === 's1' ? { header: { cwd: '/repo' } } : undefined) }
+  const persistence = { list: async () => [] }
+  const runner = scriptedRunner(['## main\n M a.txt\n', '2\t1\ta.txt\n'])
+  const dispose = mountGitEvents({ webServer: web, sessions, persistence, runner })
+  const res = fakeRes()
+  web.routes.get(GIT_EVENTS_PATH)({ url: '/x?session=s1&interval=2000', method: 'GET', on: () => {} }, res)
+  await flush()
+  assert.equal(res.headers.code, 200)
+  assert.equal(res.ended, false)
+  const frames = res.chunks.filter((c) => c.startsWith('data: '))
+  assert.equal(frames.length, 1)
+  // 处置：路由注销 + 活连接逐个 end()（心跳/退订交由既有 close 清理路径兜底）
+  dispose()
+  assert.equal(res.ended, true)
+  // 模拟宿主随后触发 socket close 回调：既有清理幂等，不抛错
+  res.close()
+  // 处置器幂等：二次 dispose 安全
+  dispose()
+  assert.equal(res.ended, true)
+})
