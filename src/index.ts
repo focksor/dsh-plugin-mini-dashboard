@@ -8,6 +8,7 @@ import {
   type BackfillPersistenceFace,
   type BackfillSessionsFace,
 } from './host/daily-usage-backfill.ts'
+import { mountGitEvents, type GitPersistenceFace, type GitSessionsFace, type GitWebServerFace } from './host/git-events.ts'
 
 export const name = 'dsh-plugin-mini-dashboard'
 
@@ -41,6 +42,11 @@ export function apply(ctx: unknown): void {
     const registry = inner as { sessionProjections?: ProjectionRegistryFace }
     registry.sessionProjections?.register(dailyUsageProjectionDefinition)
     scheduleDailyUsageBackfill(inner)
+  })
+  // git 指标 SSE 端点：路由 + 轮询器 + 处置全部归属本 fiber；服务缺失的组合
+  // 不挂载，客户端 EventSource 连不上即显示 —（全链路 fail-soft）。
+  inject(['webServer', 'sessions', 'sessionPersistence'], (inner) => {
+    mountGitEventsOnScope(inner)
   })
 }
 
@@ -82,4 +88,36 @@ function scheduleDailyUsageBackfill(inner: unknown): void {
       logger?.warn?.(`mini-dashboard: dailyUsage backfill aborted: ${String(error)}`)
     })
   })
+}
+
+/**
+ * git 端点接线：三服务齐备才挂载；register/effect 任一不可用即静默放弃。
+ * logger 属 inject 守卫面，读取失败降级为无日志（与 backfill 接线同款防御）。
+ */
+function mountGitEventsOnScope(inner: unknown): void {
+  const svc = inner as Record<string, unknown>
+  const webServer = svc.webServer as GitWebServerFace | undefined
+  const sessions = svc.sessions as GitSessionsFace | undefined
+  const persistence = svc.sessionPersistence as GitPersistenceFace | undefined
+  if (webServer === undefined || typeof webServer.register !== 'function') return
+  let logger: { warn(message: string): void } | undefined
+  try {
+    const candidate = svc.logger as { warn?: unknown } | undefined
+    if (candidate !== undefined && typeof candidate.warn === 'function') {
+      logger = candidate as { warn(message: string): void }
+    }
+  } catch {
+    logger = undefined
+  }
+  try {
+    const dispose = mountGitEvents({ webServer, sessions, persistence })
+    const effect = (svc as { effect?: unknown }).effect as
+      | ((fn: () => (() => void) | void) => unknown)
+      | undefined
+    if (typeof effect === 'function') {
+      effect(() => dispose)
+    }
+  } catch (error) {
+    logger?.warn(`mini-dashboard: git events endpoint mount failed: ${String(error)}`)
+  }
 }

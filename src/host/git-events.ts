@@ -153,3 +153,185 @@ export async function readGitStatus(run: GitRunner, cwd: string): Promise<GitSta
   }
   return { repo: true, branch, files, additions, deletions }
 }
+
+// —— SSE 端点挂载 ——
+
+/** 请求的最小读取面。 */
+interface ReqLike {
+  url?: string | undefined
+  method?: string | undefined
+  on?(event: string, cb: () => void): unknown
+}
+
+/** 响应的最小写入面（SSE 生命周期归本 handler 所有）。 */
+interface ResLike {
+  writeHead(code: number, headers: Record<string, string>): unknown
+  write(chunk: string): unknown
+  end(chunk?: string): unknown
+  on(event: string, cb: () => void): unknown
+}
+
+function sseData(frame: GitEventFrame): string {
+  return `data: ${JSON.stringify(frame)}\n\n`
+}
+
+interface Poller {
+  cwd: string
+  intervalMs: number
+  timer: ReturnType<typeof setInterval> | null
+  last: GitStatusView | null
+  refs: number
+  subscribers: Set<(view: GitStatusView) => void>
+}
+
+/** 按 cwd 复用的轮询器注册表：引用计数归零即销毁（多窗口共享一次 git 执行）。 */
+class GitPollers {
+  private readonly map = new Map<string, Poller>()
+  // 参数属性（constructor(private readonly run)）为 strip-only 模式不支持的
+  // 语法，改为显式字段声明（与 SpeedWindow 同款）。
+  private readonly run: GitRunner
+
+  constructor(run: GitRunner) {
+    this.run = run
+  }
+
+  subscribe(cwd: string, intervalMs: number, fn: (view: GitStatusView) => void): () => void {
+    let poller = this.map.get(cwd)
+    if (poller === undefined) {
+      poller = { cwd, intervalMs, timer: null, last: null, refs: 0, subscribers: new Set() }
+      this.map.set(cwd, poller)
+      poller.timer = setInterval(() => void this.poll(poller as Poller), intervalMs)
+      poller.timer.unref?.()
+    }
+    poller.refs++
+    poller.subscribers.add(fn)
+    // 已有读数直接回放（免一次重复执行）；否则立即首拍
+    if (poller.last !== null) fn(poller.last)
+    else void this.poll(poller)
+    return () => {
+      const p = this.map.get(cwd)
+      if (p === undefined) return
+      p.subscribers.delete(fn)
+      p.refs--
+      if (p.refs <= 0) {
+        if (p.timer !== null) clearInterval(p.timer)
+        this.map.delete(cwd)
+      }
+    }
+  }
+
+  /** 单拍：读数 → 与上次等值则静默（不推帧），否则广播给全部订阅者。 */
+  private async poll(poller: Poller): Promise<void> {
+    const view = await readGitStatus(this.run, poller.cwd).catch(() => emptyGitStatus())
+    if (poller.last !== null && sameGitStatus(poller.last, view)) return
+    poller.last = view
+    for (const fn of poller.subscribers) {
+      try {
+        fn(view)
+      } catch {
+        // 单订阅者失败不影响其余
+      }
+    }
+  }
+
+  disposeAll(): void {
+    for (const poller of this.map.values()) {
+      if (poller.timer !== null) clearInterval(poller.timer)
+    }
+    this.map.clear()
+  }
+}
+
+export interface GitEventsDeps {
+  webServer: GitWebServerFace
+  sessions?: GitSessionsFace
+  persistence?: GitPersistenceFace
+  runner?: GitRunner
+  now?: () => number
+}
+
+/**
+ * 挂载 SSE 端点并接管全部生命周期：路由注册、按 cwd 轮询器、心跳与断开清理。
+ * 返回整体处置器（路由注销 + 轮询器全停）；调用方应经 ctx.effect 归属插件 fiber。
+ */
+export function mountGitEvents(deps: GitEventsDeps): () => void {
+  const run = deps.runner ?? execGit
+  const resolveCwd = createCwdResolver(deps.sessions, deps.persistence, deps.now ?? Date.now)
+  const pollers = new GitPollers(run)
+
+  const handle = (reqLike: ReqLike, resLike: ResLike): void => {
+    try {
+      if ((reqLike.method ?? 'GET') !== 'GET') {
+        resLike.writeHead(405, {})
+        resLike.end()
+        return
+      }
+      const url = new URL(reqLike.url ?? '/', 'http://localhost')
+      const sessionId = url.searchParams.get('session')
+      if (sessionId === null || sessionId === '') {
+        resLike.writeHead(400, {})
+        resLike.end()
+        return
+      }
+      const intervalMs = clampInterval(url.searchParams.get('interval'))
+      void resolveCwd(sessionId)
+        .then((cwd) => {
+          if (cwd === null) {
+            resLike.writeHead(404, { 'content-type': 'application/json' })
+            resLike.end('{"error":"session-not-found"}')
+            return
+          }
+          resLike.writeHead(200, {
+            'content-type': 'text/event-stream',
+            'cache-control': 'no-cache',
+            connection: 'keep-alive',
+          })
+          resLike.write(': connected\n\n')
+          let closed = false
+          const heartbeat = setInterval(() => {
+            try {
+              resLike.write(': ping\n\n')
+            } catch {
+              // 写失败按断开处理（close 回调会做清理）
+            }
+          }, HEARTBEAT_MS)
+          heartbeat.unref?.()
+          const unsubscribe = pollers.subscribe(cwd, intervalMs, (view) => {
+            try {
+              resLike.write(sseData(frameOf(view)))
+            } catch {
+              // 同上：写失败等 close 兜底
+            }
+          })
+          const cleanup = (): void => {
+            if (closed) return
+            closed = true
+            clearInterval(heartbeat)
+            unsubscribe()
+          }
+          reqLike.on?.('close', cleanup)
+          resLike.on?.('close', cleanup)
+        })
+        .catch(() => {
+          try {
+            resLike.writeHead(500, {})
+            resLike.end()
+          } catch {
+            // 响应已不可写：忽略
+          }
+        })
+    } catch {
+      try {
+        resLike.end()
+      } catch {
+        // 兜底忽略
+      }
+    }
+  }
+
+  const disposeRoute = deps.webServer.register({ kind: 'exact', path: GIT_EVENTS_PATH, handler: (req, res) => handle(req as ReqLike, res as ResLike) })
+  return () => {
+    disposeRoute()
+    pollers.disposeAll()
+  }
+}

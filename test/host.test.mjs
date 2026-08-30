@@ -128,3 +128,23 @@ test('回填接线：嵌套 inject 缺少必要服务时静默不回填', async 
     nested[0]({ sessionProjectionCache: { cachedSnapshot: () => undefined, coldSnapshot: async () => {} }, sessions: { get: () => undefined } })
   })
 })
+
+// ===== git 指标 SSE 端点接线 =====
+
+test('apply 经 ctx.inject 声明 webServer/sessions/sessionPersistence 依赖', async () => {
+  const mod = await import('../lib/index.js')
+  const calls = []
+  // 回调 ctx 须携带 settings（installSettingsSection 的 inject 回调会立即
+  // register，与上方用例同款最小契约）；其余服务留空：git 接线按形态校验
+  // 静默跳过，不影响依赖声明断言。
+  const callbackCtx = {
+    settings: { register: () => ({ get: () => undefined, watch: () => () => {} }) },
+    effect: () => () => {},
+  }
+  const ctx = { inject: (deps, callback) => { calls.push(deps); callback(callbackCtx) } }
+  mod.apply(ctx)
+  assert.ok(
+    calls.some((deps) => deps.includes('webServer') && deps.includes('sessions') && deps.includes('sessionPersistence')),
+    `inject 应声明 git 端点依赖，实际：${JSON.stringify(calls)}`,
+  )
+})
