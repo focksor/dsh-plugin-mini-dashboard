@@ -383,12 +383,13 @@ export function formatGitChanges(
   return `${c.files} · +${c.additions} -${c.deletions}`
 }
 
-/** git 指标「git 状态」组合值：干净 → 分支名；有变更 → 'branch · N · +A -D'；不可用 → '—'。 */
+/** git 指标「git 状态」组合值：干净 → 分支名；有变更 → 'branch · N · +A -D'；分支缺失 → '—'；变更不可用 → 仅分支名。 */
 export function formatGitSummary(
   branch: string | null | undefined,
   c: { files: number; additions: number; deletions: number } | null | undefined,
 ): string {
   if (branch === null || branch === undefined || branch === '') return '—'
+  if (c === null || c === undefined) return branch
   const changes = formatGitChanges(c)
   return changes === '0' ? branch : `${branch} · ${changes}`
 }
