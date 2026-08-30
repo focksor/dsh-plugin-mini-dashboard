@@ -9,6 +9,7 @@ import {
   buildView,
   cumulativeTotals,
   hasDailyUsage,
+  needsDailyUsageBackfill,
   streamChars,
   subagentDescendantActivity,
   sumTodayUsage,
@@ -31,6 +32,10 @@ const EMPTY_LIST: { ids: readonly string[]; byId: Record<string, RowLike>; curre
 function clamp(n: number, lo: number, hi: number): number {
   return Math.min(Math.max(n, lo), hi)
 }
+
+/** 冷会话 dailyUsage 覆盖补齐的重拉节奏与上限：5s × 30 次 ≈ 回填完成的最长等待窗。 */
+const BACKFILL_NUDGE_INTERVAL_MS = 5_000
+const BACKFILL_NUDGE_MAX = 30
 
 interface FreePos {
   x: number
@@ -110,6 +115,40 @@ export function useDashboardView(services: ClientServices): {
       setTick((x) => x + 1)
     }, cfgSafe.refreshMs)
   }, [services, cfgSafe.enabled, cfgSafe.refreshMs])
+
+  // 冷会话 dailyUsage 覆盖补齐：宿主回填（注册投影后沿 cold-read 阶梯写回缓存）
+  // 是异步的，本页首拉列表时未回填的冷会话行仍缺 dailyUsage —— 今日口径对这些行
+  // 计 0。这里以有限节奏触发 sessions.refresh() 全量重拉，把逐步写回的行收进
+  // 快照；所有行就位（或达上限 / 服务无 refresh 方法）即自清，退化为无操作。
+  // 无投影 seam（整集合无 projectionValues）时同样不触发：那是 legacy 口径的世界。
+  useEffect(() => {
+    if (!cfgSafe.enabled) return undefined
+    const sessions = services.sessions
+    const refresh = sessions?.refresh
+    if (sessions === undefined || typeof refresh !== 'function') return undefined
+    let nudges = 0
+    let disposer: (() => void) | null = null
+    const tick = (): void => {
+      if (disposer === null) return
+      const rows = Object.values(sessions.list.getSnapshot().byId)
+      if (!needsDailyUsageBackfill(rows) || nudges >= BACKFILL_NUDGE_MAX) {
+        disposer()
+        disposer = null
+        return
+      }
+      nudges++
+      try {
+        refresh.call(sessions)
+      } catch {
+        // 单次重拉失败不致命：下一拍再试，直到上限
+      }
+    }
+    disposer = services.interval(tick, BACKFILL_NUDGE_INTERVAL_MS)
+    return () => {
+      disposer?.()
+      disposer = null
+    }
+  }, [services, cfgSafe.enabled])
 
   // 速度采样在渲染体内同步完成（先推样本、后组视图）：若放进提交后的
   // effect，本拍增量要到下一拍才可见，速度显示永远滞后一个刷新周期。

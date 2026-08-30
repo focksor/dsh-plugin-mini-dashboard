@@ -12,6 +12,7 @@ import {
   CHARS_PER_TOKEN,
   streamChars,
   buildView,
+  needsDailyUsageBackfill,
 } from '../src/core/stats.ts'
 import { formatTokens, formatRate } from '../src/core/format.ts'
 
@@ -251,3 +252,31 @@ test('StreamPaceMeter 步进重置（partial 缩小）时钳制为 0 并重立�
   assert.equal(m.observe(9), 24)
 })
 
+
+// ===== needsDailyUsageBackfill：冷会话 dailyUsage 覆盖缺口判定 =====
+
+const rowWith = (pv) => ({ id: 'r', projectionValues: pv })
+
+test('needsDailyUsageBackfill：投影 seam 在但存在缺 dailyUsage 的行 → 需要补齐重拉', () => {
+  assert.equal(
+    needsDailyUsageBackfill([
+      rowWith({ dailyUsage: { slots: {} } }),
+      rowWith({ tokenUsage: { outputTokens: 1 } }),
+    ]),
+    true,
+  )
+  // 完全无 projectionValues 的行（冷会话缓存全空）同样算缺口
+  assert.equal(
+    needsDailyUsageBackfill([rowWith({ dailyUsage: { slots: {} } }), { id: 'cold' }]),
+    true,
+  )
+})
+
+test('needsDailyUsageBackfill：全部行带 dailyUsage（含空槽位视图）→ 无需补齐', () => {
+  assert.equal(needsDailyUsageBackfill([rowWith({ dailyUsage: { slots: {} } })]), false)
+  assert.equal(needsDailyUsageBackfill([]), false)
+})
+
+test('needsDailyUsageBackfill：整集合无 projectionValues（无投影 seam）→ 不触发', () => {
+  assert.equal(needsDailyUsageBackfill([{ id: 'a' }, { id: 'b' }]), false)
+})

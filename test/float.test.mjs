@@ -50,6 +50,7 @@ function makeServices(overrides = {}) {
   const localeListeners = new Set()
   return {
     sets,
+    intervals,
     switchLang(next) {
       lang = next
       localeRevision++
@@ -644,5 +645,68 @@ test('#locale enabled=false 时语言切换仍被吸收（不抛错、恢复后�
     await act(async () => m.switchLang('en'))
     await act(async () => m.setValue({ ...m.services.getConfig(), enabled: true }))
     assert.ok(document.body.textContent.includes('en:active'), '恢复显示时直接是切换后的语言')
+  } finally { await p.unmount() }
+})
+
+// ===== 冷会话 dailyUsage 覆盖补齐（nudge）=====
+
+test('覆盖补齐：缺 dailyUsage 的行触发有限次 sessions.refresh；全部就位即自清', async () => {
+  const m = makeServices()
+  const refreshCalls = []
+  m.services.sessions.refresh = () => { refreshCalls.push(refreshCalls.length) }
+  const p = await renderOverlay(m.services)
+  try {
+    // 夹具行只带 tokenUsage（seam 在、dailyUsage 缺）：每一拍至多补一拉
+    await act(async () => m.tick())
+    assert.equal(refreshCalls.length, 1, `首拍应触发一次重拉，实际 ${refreshCalls.length}`)
+    await act(async () => m.tick())
+    assert.equal(refreshCalls.length, 2)
+
+    // 全部行就位（dailyUsage 到达）：下一拍自清，不再重拉
+    await act(async () => {
+      m.putRow('s1', { projectionValues: { dailyUsage: { slots: {} } } })
+      m.putRow('s2', { projectionValues: { dailyUsage: { slots: {} } } })
+      m.putRow('sSub', { projectionValues: { dailyUsage: { slots: {} } } })
+    })
+    await act(async () => m.tick())
+    assert.equal(refreshCalls.length, 2, '就位后不应再触发重拉')
+    await act(async () => m.tick())
+    assert.equal(refreshCalls.length, 2)
+  } finally { await p.unmount() }
+})
+
+test('覆盖补齐：达到上限后停止重拉', async () => {
+  const m = makeServices()
+  let refreshCalls = 0
+  m.services.sessions.refresh = () => { refreshCalls++ }
+  const p = await renderOverlay(m.services)
+  try {
+    for (let i = 0; i < 40; i++) await act(async () => m.tick())
+    assert.equal(refreshCalls, 30, `上限 30 次，实际 ${refreshCalls}`)
+  } finally { await p.unmount() }
+})
+
+test('覆盖补齐：sessions 无 refresh 方法时不注册 nudge（legacy 组合静默）', async () => {
+  const m = makeServices()
+  const p = await renderOverlay(m.services)
+  try {
+    const intervalsBefore = m.intervals.length
+    assert.equal(intervalsBefore, 1, '只有刷新节拍 interval，无补齐 interval')
+  } finally { await p.unmount() }
+})
+
+test('覆盖补齐：整集合无 projectionValues（无投影 seam）不触发 nudge', async () => {
+  const m = makeServices()
+  let refreshCalls = 0
+  m.services.sessions.refresh = () => { refreshCalls++ }
+  await act(async () => {
+    m.putRow('s1', { projectionValues: undefined })
+    m.putRow('s2', { projectionValues: undefined })
+    m.putRow('sSub', { projectionValues: undefined })
+  })
+  const p = await renderOverlay(m.services)
+  try {
+    await act(async () => m.tick())
+    assert.equal(refreshCalls, 0, 'legacy 口径的世界不做补齐重拉')
   } finally { await p.unmount() }
 })

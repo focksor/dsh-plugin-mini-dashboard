@@ -7,6 +7,12 @@
 
 ## [Unreleased]
 
+### 修复
+
+- 今日 token 总量未完整覆盖当日全部会话：投影缓存只保存插件注册后写下的行，插件安装 / 宿主重启前转冷的会话在 session.list 的零 I/O 供数路径上没有 dailyUsage，今日口径对它们静默计 0（实测某环境真值 15.3M 输入只显示 1.97M，覆盖率约 13%）。修复分两半：
+  - 宿主半区：注册投影单元后按保留窗（72h）筛选持久化会话，沿宿主既定 cold-read 阶梯（`sessionProjectionCache.coldSnapshot`：缓存行 + 持久化尾读 + restore + fail-soft 写回）把冷会话的 dailyUsage 折算到日志末端并写回缓存；逐会话失败不中断，缺缓存服务的组合静默跳过。
+  - 客户端半区：面板检测「投影 seam 在但仍有行缺 dailyUsage」时，以 5s × 30 次为限触发 `sessions.refresh()` 全量重拉，把逐步写回的缓存行收进快照；全部就位、无投影 seam 或无 refresh 方法时零开销自清。
+
 ## [0.2.0] - 2026-08-28
 
 ### 变更
@@ -56,6 +62,7 @@
 - 高度拉伸后指标内容组在容器内垂直居中。
 - 齿轮弹层锚定不裁剪，齿轮点击不再劫持拖动，拉伸手柄置顶。
 
-[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/focksor/dsh-plugin-mini-dashboard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/focksor/dsh-plugin-mini-dashboard/releases/tag/v0.1.0

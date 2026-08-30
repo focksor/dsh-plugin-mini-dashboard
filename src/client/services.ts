@@ -16,6 +16,12 @@ export interface SessionsListObservable {
 /** ctx.get('sessions') 的最小使用面。 */
 export interface SessionsFace {
   list: SessionsListObservable
+  /**
+   * 全量列表重拉（宿主 sessions.refresh，单飞行）。冷会话 dailyUsage 缓存行
+   * 回填是异步的：首拉列表时未回填的行仍缺该投影，客户端据此以有限节奏触发
+   * 重拉把写回的行收进快照。服务缺失/无此方法时静默跳过。
+   */
+  refresh?: () => unknown
 }
 
 /** workspaces.list 快照的最小读取面（真实来源：ctx.get('workspaces').list，

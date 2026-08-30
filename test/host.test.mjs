@@ -52,3 +52,79 @@ test('apply 对无 sessionProjections 的组合保持静默（回退 legacy 口�
     })
   })
 })
+
+// ===== 冷会话 dailyUsage 缓存回填接线 =====
+
+test('apply 注册投影后声明冷会话回填的嵌套 inject（缓存/持久化/会话运行时）', async () => {
+  const mod = await import('../lib/index.js')
+  const nestedDeps = []
+  const registeredDefs = []
+  const callbackCtx = {
+    settings: { register: () => ({ get: () => undefined, watch: () => () => {} }) },
+    effect: () => () => {},
+    sessionProjections: { register: (def) => registeredDefs.push(def) },
+    inject: (deps, callback) => {
+      nestedDeps.push(deps)
+      callback({}) // 空服务组合：静默不回填
+    },
+  }
+  mod.apply({
+    inject: (deps, callback) => callback(callbackCtx),
+  })
+  assert.equal(registeredDefs.filter((def) => def.key === 'dailyUsage').length, 1)
+  assert.deepEqual(nestedDeps, [['sessionProjectionCache', 'sessionPersistence', 'sessions']])
+})
+
+test('回填接线：保留窗内的冷会话触发 coldSnapshot，attach/过旧会话跳过', async () => {
+  const mod = await import('../lib/index.js')
+  const NOW = Date.now()
+  const CUTOFF = NOW - 72 * 3_600_000
+  const coldCalls = []
+  const nested = []
+  const callbackCtx = {
+    settings: { register: () => ({ get: () => undefined, watch: () => () => {} }) },
+    effect: () => () => {},
+    sessionProjections: { register: () => {} },
+    inject: (deps, callback) => {
+      nested.push({ deps, callback })
+    },
+  }
+  mod.apply({ inject: (deps, callback) => callback(callbackCtx) })
+  const wiring = nested.find((n) => n.deps.includes('sessionProjectionCache'))
+  assert.ok(wiring, '回填嵌套 inject 已声明')
+  const coldSnapshots = []
+  wiring.callback({
+    sessionProjectionCache: {
+      cachedSnapshot: (m) => m.id === 's-fresh' ? { values: { sessionListMetadata: { lastPromptAt: NOW } } } : undefined,
+      coldSnapshot: async (id) => { coldSnapshots.push(id) },
+    },
+    sessionPersistence: {
+      list: async () => [
+        { id: 's-cold', createdAt: NOW - 3600_000 },
+        { id: 's-attached', createdAt: NOW - 3600_000 },
+        { id: 's-ancient', createdAt: CUTOFF - 1000 },
+      ],
+    },
+    sessions: { get: (id) => (id === 's-attached' ? { id } : undefined) },
+    logger: { warn: () => {} },
+  })
+  // 回填是 fire-and-forget：等微任务排空
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.deepEqual(coldSnapshots, ['s-cold'])
+})
+
+test('回填接线：嵌套 inject 缺少必要服务时静默不回填', async () => {
+  const mod = await import('../lib/index.js')
+  const nested = []
+  const callbackCtx = {
+    settings: { register: () => ({ get: () => undefined, watch: () => () => {} }) },
+    effect: () => () => {},
+    sessionProjections: { register: () => {} },
+    inject: (deps, callback) => nested.push(callback),
+  }
+  mod.apply({ inject: (deps, callback) => callback(callbackCtx) })
+  assert.doesNotThrow(() => {
+    // 只有部分服务（缺 sessionPersistence）：形态校验失败，静默跳过
+    nested[0]({ sessionProjectionCache: { cachedSnapshot: () => undefined, coldSnapshot: async () => {} }, sessions: { get: () => undefined } })
+  })
+})

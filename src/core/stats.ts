@@ -151,6 +151,23 @@ export function hasDailyUsage(rows: RowLike[]): boolean {
 }
 
 /**
+ * 今日用量覆盖缺口判定：投影 seam 已在（任一行携带 projectionValues）但仍存在
+ * 缺 dailyUsage 的行。该状态只应短暂出现在「宿主冷会话缓存回填完成前」的窗口
+ * —— 客户端据此以有限节奏触发 sessions.refresh() 全量重拉，把逐步写回的缓存行
+ * 收进本页快照。整集合无任何 projectionValues（无投影 seam 的组合）返回 false：
+ * 那是 legacy 回退口径的世界，重拉不会带来 dailyUsage。
+ */
+export function needsDailyUsageBackfill(rows: RowLike[]): boolean {
+  let seamSeen = false
+  let missing = false
+  for (const row of rows) {
+    if (row.projectionValues !== undefined) seamSeen = true
+    if (row.projectionValues?.dailyUsage === undefined) missing = true
+  }
+  return seamSeen && missing
+}
+
+/**
  * 今日用量（dailyUsage 口径）：对每行取 [本地零点, +24h) 窗口的槽位合计后求和。
  * 用量口径刻意不同于可见性口径 —— 统计的是「今天真实消耗了多少 token」：
  * - 归档会话照计（花掉的 token 不因归档消失；active/todaySessions 仍走 visibleRows 对齐侧边栏）；

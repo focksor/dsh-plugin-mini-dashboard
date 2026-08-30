@@ -66,9 +66,14 @@ dsh plugin --profile web add dsh-plugin-mini-dashboard
 
 - 会话计数（活跃、今日会话）与侧边栏同口径：空白、归档、子代理来源的行一律不计。会话自身在运行、或其背后的子代理在运行，即计为活跃。
 - 今日 token 是真正的当日总量：provider 用量按 30 分钟槽位折算，再按你本地的自然日求和。归档会话照计——花掉的 token 不因归档消失。
+- 本次宿主运行中未加载的「冷会话」由 DSH 的持久化投影缓存供数，而缓存只保存插件注册后写下的行。为补上这段空窗，插件加载时会把保留窗内有活动的持久化会话沿宿主 cold-read 阶梯折算到日志末端并写回缓存，面板随后以有限次全量列表重拉把补齐的行收进快照——今日总量因此覆盖当天所有会话，而非仅插件上线后打开过的那些。
 - 若所用 DSH 组合缺少会话投影服务，面板回退为「今天活跃过的会话的全部累计用量」，跨天长会话会被多算。
 - 速度来自对 provider 实报累计 token 的滚动窗口差分，空闲自然归零。
 
 ## 语言
 
 面板文案跟随 DSH 语言设置（设置 → 语言），提供中英双语，切换即时生效，无需刷新。
+
+## 关键词
+
+仪表盘 · 迷你仪表盘 · 面板 · 插件 · 会话监控 · 会话数 · token 统计 · token 用量 · 用量统计 · 吞吐速度 · 悬浮窗 · 可拖动 · 侧边栏 · 趋势线 · dsh · deepseek harness · dsh plugin · web plugin · mini dashboard · dashboard · session monitor · token usage · token counter · tokens per second · usage stats · sidebar widget · float window · sparkline

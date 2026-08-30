@@ -66,9 +66,14 @@ Settings persist to `~/.dsh/settings.yaml` (namespace `mini-dashboard`) and surv
 
 - Session counts (Active, Today) mirror the sidebar: blank, archived and subagent-origin rows are never counted. A session counts as active when it is running itself, or when a subagent behind it is running.
 - Today's token figures are true per-day totals: provider usage is bucketed into 30-minute slots and summed over your local day. Archived sessions still count — tokens already spent do not disappear when a session is archived.
+- Cold sessions (not loaded in this host run) are served from DSH's persisted projection cache, which only holds rows written while the plugin was active. To close that gap the plugin backfills the cache at startup: every persisted session with activity inside the projection retention window gets its usage re-folded to the end of its log via the host's cold-read ladder, and the panel nudges one full session-list refresh until every visible row carries the projection — so the totals include all of today's sessions, not just the ones opened since the plugin came up.
 - If your DSH build lacks the session-projection service, the panel falls back to summing the full cumulative usage of sessions that were active today, which can over-count long-lived cross-day sessions.
 - Speeds come from a rolling window over provider-reported cumulative tokens and naturally decay to zero when idle.
 
 ## Language
 
 The panel follows DSH's language setting (Settings → Language) with Chinese and English text, switching instantly — no refresh needed.
+
+## Keywords
+
+dsh · deepseek harness · dsh plugin · web plugin · mini dashboard · dashboard · session monitor · session dashboard · token usage · token counter · token statistics · tokens per second · usage stats · sidebar widget · float window · draggable panel · sparkline · 仪表盘 · 迷你仪表盘 · 面板 · 插件 · 会话监控 · 会话数 · token 统计 · token 用量 · 用量统计 · 吞吐速度 · 悬浮窗 · 可拖动 · 侧边栏 · 趋势线
