@@ -6,6 +6,7 @@ DSH web 的会话 / token 迷你仪表盘。面板渲染在侧边栏「设置」
 
 ![layout](https://img.shields.io/badge/platform-web-blue)
 ![dsh](https://img.shields.io/badge/dsh-%3E%3D0.1.1--rc-green)
+[![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/focksor/dsh-plugin-mini-dashboard)
 
 ![alt text](image.png)
 
