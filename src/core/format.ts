@@ -23,7 +23,7 @@ export function formatGitChanges(
   return `${c.files} · +${c.additions} -${c.deletions}`
 }
 
-/** git 指标「git 状态」组合值：分支缺失 → '—'；干净/变更不可用 → 分支名；有变更 → 'branch · N · +A -D'。 */
+/** git 指标「git 状态」组合值：分支缺失 → '—'；干净/变更不可用 → 分支名；有变更 → 'branch(N · +A -D)'。 */
 export function formatGitSummary(
   branch: string | null | undefined,
   c: { files: number; additions: number; deletions: number } | null | undefined,
@@ -31,5 +31,5 @@ export function formatGitSummary(
   if (branch === null || branch === undefined || branch === '') return '—'
   if (c === null || c === undefined) return branch
   const changes = formatGitChanges(c)
-  return changes === '0' ? branch : `${branch} · ${changes}`
+  return changes === '0' ? branch : `${branch}(${changes})`
 }

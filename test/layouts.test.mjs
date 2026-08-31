@@ -248,7 +248,7 @@ test('git 三指标格：分支/变更/组合按格式渲染', () => {
     [
       ['gitBranch', 'main'],
       ['gitChanges', '3 · +42 -7'],
-      ['gitStatus', 'main · 3 · +42 -7'],
+      ['gitStatus', 'main(3 · +42 -7)'],
     ],
   )
 })

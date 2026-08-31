@@ -3,5 +3,5 @@
 # Both languages carry equal authority; after editing either side, bring the other
 # along and re-record with:
 #   git hash-object README.md README.zh.md
-README.md: e43d071fc995733ca3d5bc1f3e50f1b08f8abd33
-README.zh.md: e05a166e228bc8b59f70a3c91b19fe69164545e6
+README.md: 72cd031d4d5d726d3390cf828d8706135e0e0471
+README.zh.md: e1d8788a20e2b6f32ba230868e9591ac19b130b2

@@ -11,7 +11,7 @@
 |---|---|---|
 | 分支 | `gitBranch` | `main` / `main` / `—` |
 | 变更 | `gitChanges` | `0` / `3 · +42 -7` / `—` |
-| git 状态（组合） | `gitStatus` | `main` / `main · 3 · +42 -7` / `—` |
+| git 状态（组合） | `gitStatus` | `main` / `main(3 · +42 -7)` / `—` |
 
 统计对象固定为**当前会话 cwd 所在仓库**（单仓库，子模块不递归）。
 

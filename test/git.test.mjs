@@ -71,6 +71,6 @@ test('formatGitChanges：干净显示 0，有变更显示 N · +A -D', () => {
 test('formatGitSummary：无分支显示占位符；干净只显示分支', () => {
   assert.equal(formatGitSummary(null, { files: 0, additions: 0, deletions: 0 }), '—')
   assert.equal(formatGitSummary('main', { files: 0, additions: 0, deletions: 0 }), 'main')
-  assert.equal(formatGitSummary('main', { files: 3, additions: 42, deletions: 7 }), 'main · 3 · +42 -7')
+  assert.equal(formatGitSummary('main', { files: 3, additions: 42, deletions: 7 }), 'main(3 · +42 -7)')
   assert.equal(formatGitSummary('HEAD', null), 'HEAD')
 })
